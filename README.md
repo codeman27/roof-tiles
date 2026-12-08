@@ -4,8 +4,9 @@ A calm, mobile-first word game with classic scoring, strict offline English
 word checking, private two-player pass-and-play, touch/mouse tile dragging,
 local saves, and installable PWA support. New games use an 11-by-11 board with
 a symmetric bonus layout. Rack letters keep seven fixed slots as you play.
-Empty legacy boards switch to the smaller board; in-progress 15-by-15 saves
-remain playable on their original board, with their original bonuses.
+Empty legacy boards switch to the smaller board. Opening an in-progress
+15-by-15 save offers a new 11-by-11 game; the old save is only replaced
+after confirming the new game.
 Friends are currently a preview;
 online multiplayer is not implemented.
 
@@ -18,10 +19,14 @@ python3 -m http.server 5173
 node --check app.js
 node --check sw.js
 node --test engine.test.mjs
+node --test sw.test.mjs
 node deploy/build.mjs
 ```
 
-The production build copies only public app assets into `dist/`. The dictionary
+The production build copies only public app assets into `dist/`, stamps the
+footer with the version from `index.html` and the UTC build time, and generates
+a unique offline-cache name for each build. The displayed time is localized
+to the player's device and does not change on reload. The dictionary
 is a general English word list, not an official tournament dictionary; see
 [`data/word-list-license.txt`](data/word-list-license.txt) for its MIT license.
 
@@ -46,5 +51,8 @@ Set `AWS_ROLE_ARN`, `SITE_BUCKET`, and `DISTRIBUTION_ID` repository secrets from
 the corresponding stack outputs. Pushes to `main` test, build, upload, and
 invalidate CloudFront using [the deployment workflow](.github/workflows/deploy.yml).
 Assets currently have stable filenames, so all use `no-cache` rather than
-immutable HTTP caching. The service worker separately caches the offline app;
-increment its cache version when shipping changed assets.
+immutable HTTP caching. The service worker activates after the new offline
+shell is fully cached, without waiting for all tabs to close. Open games show
+an Update ready / Reload action instead of automatically losing unplayed
+letters. Older app versions without that action need one reload after the
+new worker activates. Bump the footer version in `index.html` when releasing.

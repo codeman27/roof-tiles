@@ -312,6 +312,9 @@ body:has(#app-error:not([hidden])) #screen-home > .page-heading {
   white-space: nowrap;
 }
 body { height: 100dvh; display: flex; flex-direction: column; }
+.build-info { flex: none; padding: 2px 12px max(5px, env(safe-area-inset-bottom)); text-align: center; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.build-info > span { display: block; }
+.build-info .text-btn { min-height: 44px; padding: 6px; font-size: 14px; }
 .site-header { width: 100%; max-width: 780px; flex: none; padding: 8px 12px; margin: 0 auto; }
 .brand { font-size: 26px; }
 .install-offer { flex: none; width: calc(100% - 24px); max-width: 756px; margin: 0 auto; padding: 0 0 6px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }

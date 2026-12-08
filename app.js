@@ -79,6 +79,10 @@ function hideLetters() {
 }
 
 function showScreen(name) {
+  if (name === "board" && state && getBoardSize(state) !== BOARD_SIZE) {
+    openNewGame();
+    return;
+  }
   if (activeScreen === "board" && name !== "board") hideLetters();
   activeScreen = name;
   document.body.classList.toggle("board-screen", name === "board");
@@ -113,7 +117,9 @@ document.querySelector(".brand").addEventListener("click", event => {
 function openNewGame() {
   $("game-menu-dialog").close();
   $("restart-warning").textContent = state
-    ? "Replaces the game on this device."
+    ? getBoardSize(state) !== BOARD_SIZE
+      ? "Your saved game uses the older 15×15 board. Start a new 11×11 game? Your saved game is only replaced when you choose Start game."
+      : "Replaces the game on this device."
     : "Two players, one device.";
   $("names-error").hidden = true;
   $("new-game-dialog").showModal();
@@ -129,6 +135,7 @@ $("new-game-form").addEventListener("submit", event => {
     return;
   }
   state = createGame(names);
+  focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
   $("app-error").hidden = true;
   save();
   hideLetters();
@@ -188,7 +195,8 @@ function renderHome() {
   } else {
     $("home-scores").textContent = "Ready when you are.";
   }
-  $("home-play").textContent = state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
+  $("home-play").textContent = state && getBoardSize(state) !== BOARD_SIZE ? "Start an 11×11 game →"
+    : state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
 }
 
 function render() {
@@ -600,7 +608,7 @@ function exchangeAction() {
 }
 $("swap-tiles").addEventListener("click", exchangeAction);
 $("reveal-rack").addEventListener("click", () => {
-  if (!state) return openNewGame();
+  if (!state || getBoardSize(state) !== BOARD_SIZE) return openNewGame();
   locked = false;
   render();
   announce("");
@@ -751,16 +759,33 @@ window.addEventListener("appinstalled", () => {
 standaloneDisplay.addEventListener("change", updateInstallOffer);
 
 state = readSave();
+const updatedTime = $("app-updated");
+if (updatedTime.dateTime) {
+  updatedTime.textContent = new Date(updatedTime.dateTime).toLocaleString(undefined, {
+    dateStyle: "medium", timeStyle: "long"
+  });
+}
+$("reload-update").addEventListener("click", () => {
+  if (placements.length || exchanging) {
+    askConfirmation("Load the update?", "Unplayed letters will return to your rack. Completed turns are saved.", "Load update", () => location.reload());
+  } else {
+    location.reload();
+  }
+});
 render();
 updateInstallOffer();
 if (!$("install-offer").hidden) $("install-dialog").showModal();
 loadDictionary();
 if ("serviceWorker" in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController) $("reload-update").hidden = false;
+  });
   $("offline-status").textContent = "Preparing offline play…";
   const offlineTimeout = setTimeout(() => {
     $("offline-status").textContent = "Offline setup incomplete. Keep this page open.";
   }, 15000);
-  navigator.serviceWorker.register("./sw.js").then(registration => {
+  navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then(registration => {
     const showReady = () => {
       clearTimeout(offlineTimeout);
       $("offline-status").textContent = "Offline ready on this device.";

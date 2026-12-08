@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import vm from "node:vm";
+
+const source = await readFile(new URL("./sw.js", import.meta.url), "utf8");
+
+function worker({ failInstall = false } = {}) {
+  const handlers = {};
+  const calls = { skipped: 0, claimed: 0, deleted: [], opened: [] };
+  const cache = {
+    async addAll(requests) {
+      assert.ok(requests.length > 10);
+      assert.ok(requests.every(request => request.cache === "reload"));
+      if (failInstall) throw new Error("Offline shell could not download.");
+      calls.precached = true;
+    },
+    async match() { return "current build"; }
+  };
+  vm.runInNewContext(source, {
+    self: {
+      location: { origin: "https://example.test" },
+      addEventListener(type, handler) { handlers[type] = handler; },
+      async skipWaiting() {
+        assert.equal(calls.precached, true);
+        calls.skipped++;
+      },
+      clients: { async claim() { calls.claimed++; } }
+    },
+    caches: {
+      async open(name) { calls.opened.push(name); return cache; },
+      async keys() { return [calls.opened[0], "wordwell-local-v12", "another-app"]; },
+      async delete(name) { calls.deleted.push(name); }
+    },
+    Request: class {
+      constructor(url, options) { this.url = url; this.cache = options.cache; }
+    },
+    fetch() { throw new Error("Unexpected network fallback."); },
+    URL
+  });
+  return {
+    calls,
+    dispatch(type, request) {
+      let result;
+      handlers[type]({
+        request,
+        waitUntil(promise) { result = promise; },
+        respondWith(promise) { result = promise; }
+      });
+      return result;
+    }
+  };
+}
+
+test("updates activate after precaching without waiting for old tabs", async () => {
+  const sw = worker();
+  await sw.dispatch("install");
+  assert.equal(sw.calls.skipped, 1);
+  await sw.dispatch("activate");
+  assert.deepEqual(sw.calls.deleted, ["wordwell-local-v12"]);
+  assert.equal(sw.calls.claimed, 1);
+});
+
+test("a failed offline download does not activate the update", async () => {
+  const sw = worker({ failInstall: true });
+  await assert.rejects(sw.dispatch("install"), /could not download/);
+  assert.equal(sw.calls.skipped, 0);
+});
+
+test("fetch uses the current build cache, not caches left by another worker", async () => {
+  const sw = worker();
+  const result = await sw.dispatch("fetch", { method: "GET", url: "https://example.test/app.js" });
+  assert.equal(result, "current build");
+  assert.match(sw.calls.opened[0], /^wordwell-local-/);
+  assert.equal(sw.dispatch("fetch", { method: "POST", url: "https://example.test/" }), undefined);
+  assert.equal(sw.dispatch("fetch", { method: "GET", url: "https://other.test/" }), undefined);
+});
