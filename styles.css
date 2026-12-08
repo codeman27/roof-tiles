@@ -1,5 +1,7 @@
 :root {
   color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   --paper: #f7f5ef;
   --surface: #fffefa;
   --ink: #263d33;
@@ -264,7 +266,7 @@ dialog .btn { margin-top: 14px; }
 .menu-heading .text-btn { font-size: 16px; min-width: 48px; }
 .menu-actions { display: grid; gap: 10px; }
 .menu-actions .btn { margin: 0; }
-body.playing-board { height: 100dvh; display: flex; flex-direction: column; }
+body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-direction: column; }
 .playing-board .site-header { width: 100%; max-width: 780px; flex: none; padding: 8px 12px; }
 .playing-board .brand { font-size: 26px; }
 .playing-board main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 4px 12px 12px; display: flex; flex-direction: column; }
@@ -311,7 +313,7 @@ body:has(#app-error:not([hidden])) #screen-home > .page-heading {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-body { height: 100dvh; display: flex; flex-direction: column; }
+body { height: var(--app-height, 100dvh); display: flex; flex-direction: column; }
 .build-info { flex: none; padding: 2px 12px max(5px, env(safe-area-inset-bottom)); text-align: center; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .build-info > span { display: block; }
 .build-info .text-btn { min-height: 44px; padding: 6px; font-size: 14px; }
@@ -321,7 +323,7 @@ body { height: 100dvh; display: flex; flex-direction: column; }
 .install-offer > span { font-size: 14px; line-height: 1.3; color: var(--muted); }
 .install-offer .btn { flex: none; width: auto; min-height: 44px; padding: 8px 14px; font-size: 15px; }
 #install-dialog .dialog-actions:has(#install-now[hidden]) { grid-template-columns: 1fr; }
-main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; display: flex; flex-direction: column; justify-content: center; }
+main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; display: flex; flex-direction: column; justify-content: center; container: app-content / size; }
 .screen { width: 100%; max-width: 560px; margin: auto; }
 #screen-board { max-width: none; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
 .page-heading { margin: 0 0 20px; }
@@ -346,7 +348,7 @@ main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; dis
 .handoff-panel p { margin: 12px 0 20px; }
 .handoff-panel .btn { font-size: 16px; }
 #app-error { flex: none; margin: 0 0 8px; padding: 10px; font-size: 14px; }
-dialog { width: min(620px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 16px; }
+dialog { width: min(620px, calc(100vw - 24px)); max-width: none; max-height: calc(var(--app-height, 100dvh) - 24px); padding: 16px; }
 dialog h2 { font-size: 28px; letter-spacing: -.5px; }
 dialog p { font-size: 16px; line-height: 1.45; margin: 10px 0; }
 dialog label { margin: 6px 0 4px; font-size: 16px; }
@@ -423,18 +425,12 @@ dialog a { color: var(--green); }
   .friend-card-link { grid-column: 3; grid-row: 1 / span 2; min-width: 24px; width: auto; margin: 0; padding: 0; border: 0; justify-content: center; font-size: 23px; }
   .friend-card-link-text { display: none; }
 }
-@media (max-height: 780px) {
+@container app-content (max-height: 700px) {
   #screen-home .home-eyebrow, #screen-home .home-tagline,
   #screen-home .word-illustration, #screen-home .quiet-note { display: none; }
   .home-friend-card { padding: 14px; }
   .friend-card-title { font-size: 23px; }
   .friend-card-copy { display: none; }
-}
-@media (max-height: 840px) {
-  .has-install-offer #screen-home .home-eyebrow,
-  .has-install-offer #screen-home .home-tagline,
-  .has-install-offer #screen-home .word-illustration,
-  .has-install-offer #screen-home .quiet-note { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

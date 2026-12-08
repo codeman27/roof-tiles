@@ -1,6 +1,16 @@
 import { BOARD_SIZE, POINTS, getBoardSize, getPremiums, createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState } from "./engine.mjs";
 
 const $ = id => document.getElementById(id);
+function resizeApp() {
+  const viewport = window.visualViewport;
+  if (viewport && viewport.scale !== 1) return;
+  document.documentElement.style.setProperty("--app-height", `${viewport?.height ?? window.innerHeight}px`);
+}
+resizeApp();
+window.addEventListener("resize", resizeApp);
+window.addEventListener("pageshow", resizeApp);
+window.visualViewport?.addEventListener("resize", resizeApp);
+
 const SAVE_KEY = "wordwell-local-v1";
 let state = null;
 let dictionary = null;

@@ -10,6 +10,10 @@ after confirming the new game.
 Friends are currently a preview;
 online multiplayer is not implemented.
 
+The app follows the visible viewport on launch, refresh, and resize. Home-screen
+decoration adapts to the space left after the header, install reminder, and
+version footer. Browser text autosizing is normalized without disabling zoom.
+
 ## Run and test
 
 No dependencies or package installation are needed. Use Node.js 24 for checks:
