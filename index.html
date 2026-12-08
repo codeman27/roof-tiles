@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#274d42">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Roof Tiles · A little word time</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="site-header">
+    <a class="brand" href="#home" aria-label="Roof Tiles home"><img class="brand-logo" src="brand-logo.png" width="40" height="44" alt="">roof tiles<span class="brand-dot">.</span></a>
+    <button type="button" class="game-menu-btn btn btn-secondary" id="game-menu" aria-haspopup="dialog" aria-controls="game-menu-dialog">Menu <span aria-hidden="true">☰</span></button>
+  </header>
+  <aside id="install-offer" class="install-offer" aria-label="Get the app" hidden><span id="install-offer-copy">Your game, one tap away.</span><button type="button" class="btn btn-secondary" id="open-install" aria-haspopup="dialog" aria-controls="install-dialog">Add app</button></aside>
+  <main id="main" tabindex="-1">
+    <p id="app-error" class="feedback error" role="alert" hidden></p>
+    <section id="screen-home" class="screen" aria-labelledby="home-heading">
+      <div class="page-heading"><p class="eyebrow home-eyebrow">A LITTLE WORD TIME</p><h1 id="home-heading" tabindex="-1">Good words. Good company.</h1><p class="home-tagline">One word at a time. At your own pace.</p></div>
+      <div class="home-grid">
+        <section class="featured-game" aria-labelledby="ready-heading">
+          <div class="card-topline"><span class="pill" id="home-turn">Make yourself at home</span><span class="sample-label">On this device</span></div>
+          <div class="opponent"><span class="avatar" aria-hidden="true">R</span><h2 id="ready-heading">A word with a friend</h2></div>
+          <div class="word-illustration" aria-hidden="true"><span>B<small>3</small></span><span>L<small>1</small></span><span>O<small>1</small></span><span>O<small>1</small></span><span>M<small>3</small></span></div>
+          <div class="score-preview" id="home-scores"><span>Ready when you are.</span></div>
+          <button type="button" class="btn btn-primary" id="home-play">Start a local game <span aria-hidden="true">→</span></button>
+          <p class="quiet-note">No rush. Your turn will be here.</p>
+        </section>
+        <button type="button" class="home-friend-card" data-goto="friends"><span class="little-star" aria-hidden="true">✳</span><span class="friend-card-title">Make time for a friend.</span><span class="friend-card-copy">A familiar face. A fresh board.</span><span class="friend-card-link"><span class="friend-card-link-text">Explore friends</span><span aria-hidden="true">→</span></span></button>
+      </div>
+    </section>
+    <section id="screen-board" class="screen" hidden aria-labelledby="board-heading">
+      <div class="page-heading compact"><p class="eyebrow">PASS &amp; PLAY</p><h1 id="board-heading" tabindex="-1">Your word time</h1><p id="game-subtitle">A classic word game, without the rush.</p></div>
+      <section id="handoff" class="panel handoff-panel" aria-labelledby="handoff-heading">
+        <span class="avatar avatar-large avatar-sam" aria-hidden="true">R</span>
+        <h2 id="handoff-heading" tabindex="-1">Let’s make a little word time.</h2>
+        <p id="handoff-description">Start a game for two people on this device.</p>
+        <button type="button" class="btn btn-primary" id="reveal-rack">Start a local game</button>
+      </section>
+      <p id="game-result" class="feedback" role="status" hidden></p>
+      <div id="game-content" hidden>
+      <div class="game-layout">
+        <div class="game-surface">
+          <div class="player-scores" id="player-scores"></div>
+          <div class="board-wrap" tabindex="0" role="region" aria-label="Game board" aria-describedby="board-instructions"><div id="board" class="board" role="group" aria-label="15 by 15 word game board"></div></div>
+          <section class="rack-section" id="rack-section" aria-labelledby="rack-heading"><div class="rack-heading"><h2 id="rack-heading">Your letters</h2></div><div class="rack-shelf" id="rack-shelf"><div id="rack" class="rack" role="group" aria-label="Your letter rack" aria-describedby="board-instructions"></div><svg class="letter-shelf" viewBox="0 0 560 16" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs><linearGradient id="shelf-front" x2="0" y2="1"><stop stop-color="#bda981"/><stop offset="1" stop-color="#9d8964"/></linearGradient></defs><path d="M7 1H553L559 8H1Z" fill="#e1d2b0"/><rect x="1" y="8" width="558" height="7" rx="3" fill="url(#shelf-front)"/><path d="M8 8H552" stroke="#f8edcf" stroke-linecap="round"/></svg></div><p id="board-status-text" class="selection-status" role="status"></p><p id="move-preview" class="move-preview" role="status"></p><div class="turn-actions"><button type="button" class="btn btn-primary" id="play-word">Play word</button><button type="button" class="btn btn-secondary" id="board-clear">Recall letters</button></div></section>
+        </div>
+      </div>
+      </div>
+    </section>
+    <section id="screen-friends" class="screen" hidden aria-labelledby="friends-heading">
+      <div class="page-heading"><h1 id="friends-heading" tabindex="-1">Better together.</h1><p>Preview only. Invitations aren’t sent yet.</p></div>
+      <section class="panel your-code" aria-labelledby="profile-heading"><h2 id="profile-heading">Your sample friend code</h2><code class="friend-code">SUNNY-4821</code></section>
+      <div class="friends-actions"><button type="button" class="btn btn-primary" data-open="invite-dialog">Find a friend <span aria-hidden="true">→</span></button><button type="button" class="btn btn-secondary" data-open="friends-dialog">Sample friends <span aria-hidden="true">→</span></button></div>
+    </section>
+  </main>
+  <dialog id="game-menu-dialog" aria-labelledby="game-menu-heading">
+    <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="text-btn" data-close="game-menu-dialog">Done</button></div>
+    <div id="game-turn-menu" class="menu-actions turn-menu" hidden><button type="button" class="btn btn-secondary" id="pass-turn">Pass turn</button><button type="button" class="btn btn-secondary" id="swap-tiles">Exchange</button></div>
+    <nav class="menu-actions" aria-label="Main navigation"><button type="button" class="btn btn-secondary" data-screen="home" aria-pressed="true">Your games</button><button type="button" class="btn btn-secondary" data-screen="friends" aria-pressed="false">Friends</button><button type="button" class="btn btn-secondary" data-screen="board" aria-pressed="false">Game board</button><button type="button" class="btn btn-secondary" id="new-game">New game</button><button type="button" class="btn btn-secondary" data-open="game-details-dialog" id="game-details">Game details</button><button type="button" class="btn btn-secondary" data-open="rules-dialog" id="open-rules">How to play</button><button type="button" class="btn btn-secondary" data-open="about-dialog">About</button></nav>
+  </dialog>
+  <dialog id="game-details-dialog" aria-labelledby="game-details-heading"><div class="menu-heading"><h2 id="game-details-heading">Game details</h2><button type="button" class="text-btn" data-close="game-details-dialog">Done</button></div><p id="last-move">No game started yet.</p><p id="bag-count"></p></dialog>
+  <dialog id="invite-dialog" aria-labelledby="invite-heading"><div class="menu-heading"><h2 id="invite-heading">Find a friend</h2><button type="button" class="text-btn" data-close="invite-dialog">Done</button></div><p class="dialog-intro">Preview only. Nothing will be sent.</p><form id="invite-form" novalidate><label for="friend-code-input">Their friend code</label><input id="friend-code-input" name="friend-code" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="MOSS-1234" aria-describedby="invite-feedback"><button type="submit" class="btn btn-primary">Preview invitation <span aria-hidden="true">→</span></button></form><p id="invite-feedback" class="feedback" role="status"></p></dialog>
+  <dialog id="friends-dialog" aria-labelledby="friends-list-heading"><div class="menu-heading"><h2 id="friends-list-heading">Sample friends</h2><button type="button" class="text-btn" data-close="friends-dialog">Done</button></div><ul id="friends-list" class="friends-list"></ul></dialog>
+  <dialog id="rules-dialog" aria-labelledby="rules-heading"><div class="menu-heading"><h2 id="rules-heading" tabindex="-1">Place your letters</h2><button type="button" class="text-btn" data-close="rules-dialog">Done</button></div><p id="rules-copy"></p><p id="rules-license" hidden>English words from <a href="https://github.com/sindresorhus/word-list/tree/60b5059f4782080b1b254ac6cca46bb5eb4902ea">word-list (revision 60b5059)</a>, under its <a href="data/word-list-license.txt">MIT license</a>.</p><div class="rule-pagination"><button type="button" class="btn btn-secondary" id="rules-previous">Back</button><span id="rules-page" role="status"></span><button type="button" class="btn btn-primary" id="rules-next">Next</button></div></dialog>
+  <dialog id="install-dialog" aria-labelledby="install-heading"><h2 id="install-heading">Install Roof Tiles</h2><p>Keep a shortcut on your Home Screen and enjoy a full-screen game.</p><p id="install-instructions"></p><p id="install-error" class="feedback error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="btn btn-primary" id="install-now" hidden>Install app</button><button type="button" class="btn btn-secondary" data-close="install-dialog">Keep playing</button></div></dialog>
+  <dialog id="about-dialog" aria-labelledby="about-heading"><div class="menu-heading"><h2 id="about-heading">About</h2><button type="button" class="text-btn" data-close="about-dialog">Done</button></div><p>Local two-player play. Friends are a preview; no invitations are sent.</p><p id="dictionary-status" class="load-status" role="status">Loading dictionary…</p><button type="button" id="dictionary-retry" class="text-btn" hidden>Try loading again</button><p id="offline-status">Preparing offline play…</p></dialog>
+  <p id="board-instructions" class="sr-only">Tap a rack letter, then a board square, or drag it there. Drag unplayed tiles to another square or back to the shelf. Tap an unplayed tile to recall it. Played tiles cannot be moved. Use arrow keys to move between squares. More help is in Menu, How to play.</p>
+  <dialog id="new-game-dialog" aria-labelledby="new-game-heading">
+    <form id="new-game-form"><h2 id="new-game-heading">Who’s playing?</h2><p id="restart-warning">Two players, one device.</p><div class="player-fields"><div><label for="player-one">First player</label><input id="player-one" maxlength="24" required value="Sam" autocomplete="off"></div><div><label for="player-two">Second player</label><input id="player-two" maxlength="24" required value="Rose" autocomplete="off"></div></div><p id="names-error" class="feedback error" role="alert" hidden></p><div class="dialog-actions"><button type="submit" class="btn btn-primary">Start game</button><button type="button" class="btn btn-secondary" data-close="new-game-dialog">Cancel</button></div></form>
+  </dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-heading"><h2 id="confirm-heading"></h2><p id="confirm-description"></p><div class="dialog-actions"><button type="button" class="btn btn-primary" id="confirm-action">Confirm</button><button type="button" class="btn btn-secondary" data-close="confirm-dialog">Keep thinking</button></div></dialog>
+  <dialog id="blank-dialog" aria-labelledby="blank-heading"><h2 id="blank-heading">Choose a letter</h2><p>Blanks always score zero.</p><div id="blank-choices" class="blank-choices"></div><button type="button" class="btn btn-secondary" data-close="blank-dialog">Cancel</button></dialog>
+</body>
+</html>

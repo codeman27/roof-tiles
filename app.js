@@ -1,0 +1,765 @@
+import { POINTS, PREMIUMS, createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState } from "./engine.mjs";
+
+const $ = id => document.getElementById(id);
+const SAVE_KEY = "wordwell-local-v1";
+let state = null;
+let dictionary = null;
+let locked = true;
+let placements = [];
+let selected = null;
+let exchanging = false;
+let exchangeSelection = new Set();
+let activeScreen = "home";
+let focusedCell = 112;
+let blankTarget = null;
+let confirmAction = null;
+let rulesPage = 0;
+let tileDrag = null;
+let suppressTileClick = false;
+const RULES = [
+  ["Place your letters", "Tap a rack letter, then a board square, or drag it there. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile or use Recall letters to take it back. Your first word must cross the center star and have at least two letters."],
+  ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
+  ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Use all seven letters for 50 extra points. Blanks keep their chosen letter and always score zero."],
+  ["Pass or exchange", "Open Menu to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then use the Exchange button to confirm."],
+  ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
+  ["Keep your letters private", "Completed turns are saved in this browser; unplayed tiles are not. Going home or switching apps hides letters and recalls unplayed tiles. Pass-screen privacy hides letters from casual view, not from someone inspecting the browser’s saved data."],
+  ["About the dictionary", "Words are checked on this device using a general English dictionary, not an official tournament list. Some tournament words may be missing. Names and one-letter words are not supported."]
+];
+
+function reportError(message, source = "general") {
+  $("app-error").textContent = message;
+  $("app-error").dataset.source = source;
+  $("app-error").hidden = false;
+}
+
+function readSave() {
+  try {
+    const saved = localStorage.getItem(SAVE_KEY);
+    if (!saved) return null;
+    const envelope = JSON.parse(saved);
+    if (envelope.version !== 1 || !isValidState(envelope.state)) {
+      throw new Error("The saved game has an unsupported or damaged format.");
+    }
+    return envelope.state;
+  } catch (error) {
+    reportError(`Your saved game could not be opened: ${error.message} Start a new game to replace it.`);
+    return null;
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state }));
+    return true;
+  } catch (error) {
+    reportError(`This game could not be saved: ${error.message} You can keep playing, but reloading may lose progress.`);
+    return false;
+  }
+}
+
+function clearDraft() {
+  cancelTileDrag();
+  placements = [];
+  selected = null;
+  exchanging = false;
+  exchangeSelection.clear();
+}
+
+function hideLetters() {
+  locked = true;
+  clearDraft();
+  confirmAction = null;
+  $("confirm-dialog").close();
+  $("blank-dialog").close();
+  $("game-menu-dialog").close();
+  render();
+}
+
+function showScreen(name) {
+  if (activeScreen === "board" && name !== "board") hideLetters();
+  activeScreen = name;
+  document.body.classList.toggle("board-screen", name === "board");
+  document.body.classList.toggle("playing-board", name === "board" && !$("game-content").hidden);
+  ["home", "board", "friends"].forEach(screen => {
+    $(`screen-${screen}`).hidden = screen !== name;
+  });
+  document.querySelectorAll("[data-screen]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.screen === name));
+  });
+  document.querySelector(`#screen-${name} h1`).focus();
+  updateMenu();
+}
+
+function updateMenu() {
+  $("game-turn-menu").hidden = activeScreen !== "board" || !state || locked || state.over;
+  $("game-details").disabled = !state;
+  document.querySelector('[data-screen="board"]').disabled = !state;
+}
+
+document.querySelectorAll("[data-screen], [data-goto]").forEach(button => {
+  button.addEventListener("click", () => {
+    $("game-menu-dialog").close();
+    showScreen(button.dataset.screen || button.dataset.goto);
+  });
+});
+document.querySelector(".brand").addEventListener("click", event => {
+  event.preventDefault();
+  showScreen("home");
+});
+
+function openNewGame() {
+  $("game-menu-dialog").close();
+  $("restart-warning").textContent = state
+    ? "Replaces the game on this device."
+    : "Two players, one device.";
+  $("names-error").hidden = true;
+  $("new-game-dialog").showModal();
+}
+$("new-game").addEventListener("click", openNewGame);
+$("home-play").addEventListener("click", () => state ? showScreen("board") : openNewGame());
+$("new-game-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const names = [$("player-one").value.trim(), $("player-two").value.trim()];
+  if (names.some(name => !name) || names[0].toLowerCase() === names[1].toLowerCase()) {
+    $("names-error").textContent = "Choose two different names so it’s clear whose turn it is.";
+    $("names-error").hidden = false;
+    return;
+  }
+  state = createGame(names);
+  $("app-error").hidden = true;
+  save();
+  hideLetters();
+  $("new-game-dialog").close();
+  showScreen("board");
+  $("handoff-heading").focus();
+});
+document.querySelectorAll("[data-close]").forEach(button => {
+  button.addEventListener("click", () => $(button.dataset.close).close());
+});
+document.querySelectorAll("[data-open]").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+    if (button.dataset.open === "rules-dialog") {
+      rulesPage = 0;
+      renderRules();
+    }
+    $(button.dataset.open).showModal();
+  });
+});
+function renderRules() {
+  $("rules-heading").textContent = RULES[rulesPage][0];
+  $("rules-copy").textContent = RULES[rulesPage][1];
+  $("rules-page").textContent = `${rulesPage + 1} of ${RULES.length}`;
+  $("rules-previous").disabled = rulesPage === 0;
+  $("rules-next").disabled = rulesPage === RULES.length - 1;
+  $("rules-license").hidden = rulesPage !== RULES.length - 1;
+}
+$("rules-previous").addEventListener("click", () => {
+  rulesPage--;
+  renderRules();
+  $("rules-heading").focus();
+});
+$("rules-next").addEventListener("click", () => {
+  rulesPage++;
+  renderRules();
+  $("rules-heading").focus();
+});
+
+function renderHome() {
+  $("home-turn").textContent = state ? (state.over ? "Game complete" : `${state.players[state.currentPlayer].name}’s turn`) : "Make yourself at home";
+  $("home-turn").title = $("home-turn").textContent;
+  $("ready-heading").textContent = state ? (state.over ? "A game well played" : "Your local game") : "A word with a friend";
+  $("home-scores").replaceChildren();
+  if (state) {
+    state.players.forEach(player => {
+      const span = document.createElement("span");
+      const name = document.createElement("span");
+      name.className = "home-player-name";
+      name.textContent = player.name;
+      name.title = player.name;
+      const score = document.createElement("strong");
+      score.textContent = player.score;
+      span.append(name, score);
+      $("home-scores").append(span);
+    });
+  } else {
+    $("home-scores").textContent = "Ready when you are.";
+  }
+  $("home-play").textContent = state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
+}
+
+function render() {
+  renderHome();
+  const needsHandoff = !state || (locked && !state.over);
+  $("handoff").hidden = !needsHandoff;
+  $("game-content").hidden = needsHandoff;
+  document.body.classList.toggle("playing-board", activeScreen === "board" && !needsHandoff);
+  updateMenu();
+  $("pass-turn").disabled = needsHandoff || state?.over || exchanging;
+  $("swap-tiles").disabled = needsHandoff || state?.over;
+  $("rack").replaceChildren();
+  $("board").replaceChildren();
+  $("game-result").hidden = !state?.over;
+  if (!state) return;
+  const current = state.players[state.currentPlayer];
+  $("board-heading").textContent = `${state.players[0].name} & ${state.players[1].name}`;
+  $("game-subtitle").textContent = state.over ? "A little word time, well spent." : `Turn ${state.turn} · ${current.name}’s word time`;
+  $("handoff-heading").textContent = `Pass the device to ${current.name}.`;
+  $("handoff-description").textContent = "Your letters stay hidden until you’re ready.";
+  $("reveal-rack").textContent = "Show my letters";
+  $("last-move").textContent = state.lastMove;
+  $("bag-count").textContent = `${state.bag.length} left in the bag`;
+  if (needsHandoff) return;
+  $("player-scores").replaceChildren();
+  state.players.forEach((player, index) => {
+    const card = document.createElement("div");
+    card.className = `player-score${index === state.currentPlayer && !state.over ? " current" : ""}`;
+    const label = document.createElement("span");
+    label.textContent = player.name;
+    const turn = document.createElement("small");
+    turn.textContent = state.over ? "Final score" : (index === state.currentPlayer ? "Your turn" : "Next turn");
+    label.append(turn);
+    const score = document.createElement("strong");
+    score.textContent = player.score;
+    card.append(label, score);
+    $("player-scores").append(card);
+  });
+  $("last-move").textContent = state.lastMove;
+  $("rack-section").hidden = state.over;
+  if (state.over) {
+    const [a, b] = state.players;
+    $("game-result").textContent = a.score === b.score
+      ? `A tie! ${a.name} and ${b.name} finished with ${a.score} points each.`
+      : `${a.score > b.score ? a.name : b.name} wins, ${Math.max(a.score, b.score)} to ${Math.min(a.score, b.score)}. ${state.lastMove}`;
+  }
+  renderBoard();
+  if (!state.over) renderRack();
+}
+
+function renderBoard() {
+  cancelTileDrag();
+  const board = $("board");
+  board.replaceChildren();
+  for (let index = 0; index < 225; index++) {
+    const draft = placements.find(tile => tile.index === index);
+    const tile = draft ? { letter: draft.letter, blank: state.players[state.currentPlayer].rack[draft.rackIndex] === "?" } : state.board[index];
+    const premium = PREMIUMS[index];
+    const cell = document.createElement("button");
+    cell.type = "button";
+    cell.className = "board-cell";
+    cell.dataset.index = index;
+    cell.tabIndex = index === focusedCell ? 0 : -1;
+    const coordinate = `Row ${Math.floor(index / 15) + 1}, column ${index % 15 + 1}`;
+    if (tile) {
+      cell.classList.add("letter");
+      if (draft) cell.classList.add("draft");
+      if (tile.blank) cell.classList.add("blank-tile");
+      cell.textContent = tile.letter;
+      const points = document.createElement("small");
+      points.textContent = tile.blank ? 0 : POINTS[tile.letter];
+      cell.append(points);
+      cell.setAttribute("aria-label", `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : ", played"}`);
+    } else {
+      if (premium.word > 1) cell.classList.add("word-bonus");
+      if (premium.letter > 1) cell.classList.add("letter-bonus");
+      cell.textContent = index === 112 ? "★" : premium.label;
+      cell.setAttribute("aria-label", `${coordinate}: ${index === 112 ? "center star, " : ""}${premium.label || "empty"}`);
+    }
+    board.append(cell);
+  }
+}
+
+function renderRack() {
+  cancelTileDrag();
+  const rack = $("rack");
+  rack.replaceChildren();
+  state.players[state.currentPlayer].rack.forEach((letter, rackIndex) => {
+    if (placements.some(tile => tile.rackIndex === rackIndex)) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "rack-tile";
+    button.dataset.rackIndex = rackIndex;
+    button.setAttribute("aria-label", `${letter === "?" ? "Blank" : letter}, ${POINTS[letter]} points`);
+    button.setAttribute("aria-pressed", String(exchanging ? exchangeSelection.has(rackIndex) : selected === rackIndex));
+    button.textContent = letter === "?" ? "◇" : letter;
+    const score = document.createElement("small");
+    score.textContent = POINTS[letter];
+    score.setAttribute("aria-hidden", "true");
+    button.append(score);
+    button.addEventListener("click", () => {
+      if (exchanging) {
+        if (exchangeSelection.has(rackIndex)) exchangeSelection.delete(rackIndex);
+        else exchangeSelection.add(rackIndex);
+      } else {
+        selected = selected === rackIndex ? null : rackIndex;
+      }
+      renderRack();
+      rack.querySelector(`[data-rack-index="${rackIndex}"]`)?.focus({ preventScroll: true });
+      announce(exchanging
+        ? `${exchangeSelection.size} letters selected to exchange.`
+        : (selected === null ? "Choose a letter when you’re ready." : `${letter === "?" ? "Blank" : letter} selected. Now choose an empty square.`));
+    });
+    rack.append(button);
+  });
+  $("bag-count").textContent = `${state.bag.length} left in the bag`;
+  $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[state.currentPlayer].name}’s letters`;
+  $("swap-tiles").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Exchange";
+  $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
+  $("pass-turn").disabled = exchanging;
+  updatePreview();
+}
+
+function updatePreview() {
+  const result = placements.length && dictionary ? evaluateMove(state, placements, dictionary) : null;
+  $("move-preview").textContent = !dictionary ? "Word checking is unavailable until the dictionary loads."
+    : exchanging ? "Select letters to exchange."
+      : result ? (result.valid ? `${result.words.join(" + ")} · ${result.score} points` : result.error)
+        : "";
+  $("move-preview").classList.toggle("valid", Boolean(result?.valid));
+  $("play-word").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
+  $("play-word").disabled = exchanging ? !exchangeSelection.size : !dictionary || !placements.length;
+}
+
+function announce(message, visible = false) {
+  $("board-status-text").textContent = message;
+  $("board-status-text").classList.toggle("notice", visible);
+}
+
+function cancelTileDrag() {
+  const drag = tileDrag;
+  tileDrag = null;
+  if (!drag) return;
+  if (drag.active) suppressTileClick = true;
+  drag.ghost?.remove();
+  drag.source.classList.remove("drag-origin");
+  document.querySelectorAll(".tile-drop-target").forEach(target => target.classList.remove("tile-drop-target"));
+  if (drag.source.hasPointerCapture(drag.pointerId)) drag.source.releasePointerCapture(drag.pointerId);
+}
+
+function tileDropTarget(x, y, drag) {
+  const target = document.elementFromPoint(x, y);
+  if (target?.closest("#rack-shelf")) {
+    return $("rack-shelf");
+  }
+  const cell = target?.closest(".board-cell");
+  if (!cell) return null;
+  const index = Number(cell.dataset.index);
+  return state.board[index] || placements.some(tile => tile.index === index && tile.rackIndex !== drag.rackIndex)
+    ? null : cell;
+}
+
+document.addEventListener("pointerdown", event => {
+  if (tileDrag) cancelTileDrag();
+  suppressTileClick = false;
+  const source = event.target.closest(".rack-tile, .board-cell.draft");
+  if (!source || !event.isPrimary || event.button !== 0 || !state || locked || state.over || exchanging || document.querySelector("dialog[open]")) return;
+  const originIndex = source.classList.contains("draft") ? Number(source.dataset.index) : null;
+  const rackIndex = originIndex === null ? Number(source.dataset.rackIndex)
+    : placements.find(tile => tile.index === originIndex).rackIndex;
+  tileDrag = { source, rackIndex, originIndex, pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false, ghost: null };
+  source.setPointerCapture(event.pointerId);
+});
+
+document.addEventListener("pointermove", event => {
+  const drag = tileDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+  event.preventDefault();
+  if (!drag.active) {
+    drag.active = true;
+    const bounds = drag.source.getBoundingClientRect();
+    drag.ghost = drag.source.cloneNode(true);
+    drag.ghost.className = "rack-tile tile-drag-ghost";
+    drag.ghost.removeAttribute("data-index");
+    drag.ghost.removeAttribute("data-rack-index");
+    drag.ghost.setAttribute("aria-hidden", "true");
+    drag.ghost.setAttribute("aria-pressed", "false");
+    drag.ghost.tabIndex = -1;
+    drag.ghost.style.width = `${Math.max(48, bounds.width)}px`;
+    drag.ghost.style.height = `${Math.max(48, bounds.height)}px`;
+    document.body.append(drag.ghost);
+    drag.source.classList.add("drag-origin");
+  }
+  const bounds = drag.ghost.getBoundingClientRect();
+  drag.ghost.style.left = `${Math.max(4, Math.min(innerWidth - bounds.width - 4, event.clientX - bounds.width / 2))}px`;
+  drag.ghost.style.top = `${Math.max(4, Math.min(innerHeight - bounds.height - 4, event.clientY - (event.pointerType === "touch" ? bounds.height + 16 : bounds.height / 2)))}px`;
+  document.querySelectorAll(".tile-drop-target").forEach(target => target.classList.remove("tile-drop-target"));
+  tileDropTarget(event.clientX, event.clientY, drag)?.classList.add("tile-drop-target");
+}, { passive: false });
+
+document.addEventListener("pointerup", event => {
+  const drag = tileDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const target = drag.active ? tileDropTarget(event.clientX, event.clientY, drag) : null;
+  cancelTileDrag();
+  if (!drag.active) return;
+  event.preventDefault();
+  if (!target) {
+    announce("That spot isn’t available. Drop on an empty square, or return an unplayed letter to the shelf.", true);
+  } else if (target === $("rack-shelf")) {
+    if (drag.originIndex === null) {
+      announce("Letter left on the shelf.");
+    } else {
+      recallTile(placements.find(tile => tile.rackIndex === drag.rackIndex));
+      $("rack").querySelector(`[data-rack-index="${drag.rackIndex}"]`).focus({ preventScroll: true });
+    }
+  } else {
+    const index = Number(target.dataset.index);
+    if (index === drag.originIndex) {
+      announce("Letter left on that square.");
+      return;
+    }
+    focusedCell = index;
+    const draft = placements.find(tile => tile.rackIndex === drag.rackIndex);
+    if (draft) placeTile(index, drag.rackIndex, draft.letter);
+    else requestPlacement(index, drag.rackIndex);
+  }
+});
+document.addEventListener("pointercancel", event => {
+  if (event.pointerId === tileDrag?.pointerId) cancelTileDrag();
+});
+document.addEventListener("lostpointercapture", event => {
+  if (event.pointerId === tileDrag?.pointerId) cancelTileDrag();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && tileDrag) {
+    event.preventDefault();
+    cancelTileDrag();
+    announce("Drag cancelled. Your letter has not moved.");
+  }
+});
+document.addEventListener("click", event => {
+  if (!suppressTileClick || event.detail === 0) return;
+  suppressTileClick = false;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+
+$("game-menu").addEventListener("click", () => $("game-menu-dialog").showModal());
+$("board").addEventListener("keydown", event => {
+  const index = Number(event.target.dataset.index);
+  if (!Number.isInteger(index)) return;
+  const row = Math.floor(index / 15);
+  const col = index % 15;
+  const destinations = { ArrowLeft: row * 15 + Math.max(0, col - 1), ArrowRight: row * 15 + Math.min(14, col + 1), ArrowUp: Math.max(0, row - 1) * 15 + col, ArrowDown: Math.min(14, row + 1) * 15 + col };
+  if (!(event.key in destinations)) return;
+  event.preventDefault();
+  focusedCell = destinations[event.key];
+  event.target.tabIndex = -1;
+  const next = $("board").querySelector(`[data-index="${focusedCell}"]`);
+  next.tabIndex = 0;
+  next.focus();
+});
+$("board").addEventListener("click", event => {
+  const cell = event.target.closest("[data-index]");
+  if (!cell || locked || state.over) return;
+  const index = Number(cell.dataset.index);
+  focusedCell = index;
+  $("board").querySelector('[tabindex="0"]').tabIndex = -1;
+  cell.tabIndex = 0;
+  if (exchanging) {
+    announce("Cancel the exchange before placing letters.", true);
+    return;
+  }
+  const draft = placements.find(tile => tile.index === index);
+  if (draft) {
+    recallTile(draft);
+    $("board").querySelector(`[data-index="${index}"]`).focus({ preventScroll: true });
+  } else if (state.board[index]) {
+    announce("That letter is already played. Choose an empty square.", true);
+  } else if (selected === null) {
+    announce("Choose a letter from your rack first.", true);
+  } else {
+    requestPlacement(index, selected);
+  }
+});
+
+function recallTile(tile) {
+  placements = placements.filter(placement => placement.rackIndex !== tile.rackIndex);
+  selected = tile.rackIndex;
+  renderBoard();
+  renderRack();
+  announce("Letter recalled and selected. Choose another square.");
+}
+
+function requestPlacement(index, rackIndex) {
+  if (state.players[state.currentPlayer].rack[rackIndex] === "?") {
+    selected = rackIndex;
+    renderRack();
+    blankTarget = { index, rackIndex };
+    $("blank-dialog").showModal();
+  } else {
+    placeTile(index, rackIndex, state.players[state.currentPlayer].rack[rackIndex]);
+  }
+}
+
+function placeTile(index, rackIndex, letter) {
+  placements = placements.filter(tile => tile.rackIndex !== rackIndex);
+  placements.push({ index, rackIndex, letter });
+  selected = null;
+  renderBoard();
+  renderRack();
+  announce(`${letter} placed. Choose another letter, or play your word.`);
+  $("board").querySelector(`[data-index="${index}"]`).focus({ preventScroll: true });
+}
+"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(letter => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = letter;
+  button.className = "blank-choice";
+  button.addEventListener("click", () => {
+    const target = blankTarget;
+    $("blank-dialog").close();
+    if (!target || locked) return;
+    placeTile(target.index, target.rackIndex, letter);
+  });
+  $("blank-choices").append(button);
+});
+$("blank-dialog").addEventListener("close", () => { blankTarget = null; });
+
+$("board-clear").addEventListener("click", () => {
+  clearDraft();
+  renderBoard();
+  renderRack();
+  announce("");
+});
+function commit(nextState) {
+  state = nextState;
+  save();
+  hideLetters();
+  if (!state.over) $("handoff-heading").focus();
+  else $("board-heading").focus();
+}
+$("play-word").addEventListener("click", () => {
+  if (exchanging) return exchangeAction();
+  const result = evaluateMove(state, placements, dictionary);
+  if (!result.valid) {
+    announce(result.error, true);
+    return;
+  }
+  askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and hides your letters.`, "Play word", () => commit(playMove(state, placements, dictionary)));
+});
+function askConfirmation(heading, description, label, action) {
+  $("confirm-heading").textContent = heading;
+  $("confirm-description").textContent = description;
+  $("confirm-action").textContent = label;
+  confirmAction = action;
+  $("confirm-dialog").showModal();
+}
+$("confirm-action").addEventListener("click", () => {
+  const action = confirmAction;
+  $("confirm-dialog").close();
+  if (!action) return;
+  try {
+    action();
+  } catch (error) {
+    reportError(`That turn could not be completed: ${error.message}`);
+  }
+});
+$("confirm-dialog").addEventListener("close", () => { confirmAction = null; });
+$("pass-turn").addEventListener("click", () => {
+  $("game-menu-dialog").close();
+  askConfirmation("Pass this turn?", "Any unplayed letters return to your rack. Your letters will be hidden for the next person.", "Pass turn", () => commit(passTurn(state)));
+});
+function exchangeAction() {
+  $("game-menu-dialog").close();
+  if (state.bag.length < 7) {
+    announce("You need at least seven letters in the bag to exchange.", true);
+    return;
+  }
+  if (!exchanging) {
+    clearDraft();
+    announce("");
+    exchanging = true;
+    renderBoard();
+    renderRack();
+    announce("Choose the letters you’d like to exchange.");
+  } else if (!exchangeSelection.size) {
+    announce("Select at least one letter to exchange, or cancel.", true);
+  } else {
+    askConfirmation(`Exchange ${exchangeSelection.size} letters?`, "You’ll draw fresh letters. This uses your turn.", "Exchange letters", () => commit(exchangeTiles(state, [...exchangeSelection])));
+  }
+}
+$("swap-tiles").addEventListener("click", exchangeAction);
+$("reveal-rack").addEventListener("click", () => {
+  if (!state) return openNewGame();
+  locked = false;
+  render();
+  announce("");
+  $("rack").querySelector("button")?.focus({ preventScroll: true });
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && state && !state.over) hideLetters();
+});
+window.addEventListener("storage", event => {
+  if (event.key !== SAVE_KEY && event.key !== null) return;
+  state = readSave();
+  hideLetters();
+  reportError("The saved game changed in another tab. This tab has refreshed it and hidden the letters. Use one tab at a time.");
+});
+
+async function loadDictionary() {
+  $("dictionary-status").classList.remove("ready");
+  $("dictionary-status").textContent = "Loading dictionary…";
+  $("dictionary-retry").hidden = true;
+  try {
+    const response = await fetch("./data/words.txt");
+    if (!response.ok) throw new Error(`Dictionary request failed (${response.status}).`);
+    const words = (await response.text()).split(/\r?\n/).filter(word => /^[a-z]{2,15}$/.test(word));
+    if (words.length < 100000 || !words.includes("cat")) throw new Error("The dictionary file is incomplete.");
+    dictionary = new Set(words.map(word => word.toUpperCase()));
+    $("dictionary-status").classList.add("ready");
+    $("dictionary-status").textContent = "English dictionary ready.";
+    if ($("app-error").dataset.source === "dictionary") $("app-error").hidden = true;
+    if (state && !locked && !state.over) updatePreview();
+  } catch (error) {
+    $("dictionary-status").textContent = `Dictionary unavailable: ${error.message}`;
+    $("dictionary-retry").hidden = false;
+    reportError("Word checking could not load. Open Menu → About to retry.", "dictionary");
+  }
+}
+$("dictionary-retry").addEventListener("click", loadDictionary);
+
+[
+  { name: "Rose", code: "MOSS-1234", avatar: "avatar-rose" },
+  { name: "Jamie", code: "LAKE-7788", avatar: "avatar-blue" },
+  { name: "Pat", code: "PINE-0456", avatar: "avatar-sam" }
+].forEach(friend => {
+  const item = document.createElement("li");
+  const avatar = document.createElement("span");
+  avatar.className = `avatar ${friend.avatar}`;
+  avatar.textContent = friend.name[0];
+  avatar.setAttribute("aria-hidden", "true");
+  const details = document.createElement("div");
+  details.className = "friend-details";
+  const name = document.createElement("strong");
+  name.textContent = friend.name;
+  const code = document.createElement("span");
+  code.textContent = friend.code;
+  details.append(name, code);
+  item.append(avatar, details);
+  $("friends-list").append(item);
+});
+$("invite-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const value = $("friend-code-input").value.trim().toUpperCase();
+  const valid = /^[A-Z]+-\d{4}$/.test(value);
+  $("friend-code-input").setAttribute("aria-invalid", String(!valid));
+  $("invite-feedback").classList.toggle("error", !valid);
+  if (!valid) {
+    $("invite-feedback").textContent = "Use letters, a dash, and four digits, like MOSS-1234.";
+    $("friend-code-input").focus();
+    return;
+  }
+  $("friend-code-input").value = value;
+  $("invite-feedback").textContent = value === "MOSS-1234"
+    ? "Preview: invite Rose? Nothing was sent."
+    : `Preview only: ${value} wasn’t looked up. Nothing was sent.`;
+});
+
+const standaloneDisplay = matchMedia("(display-mode: standalone)");
+const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const mobileDevice = appleMobile || /Android|Mobi/.test(navigator.userAgent)
+  || navigator.userAgentData?.mobile === true
+  || (navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches);
+let deferredInstallPrompt = null;
+let installState = "available";
+
+function updateInstallOffer() {
+  const visible = mobileDevice && !standaloneDisplay.matches && navigator.standalone !== true;
+  $("install-offer").hidden = !visible;
+  document.body.classList.toggle("has-install-offer", visible);
+  if (!visible) {
+    $("install-dialog").close();
+    return;
+  }
+  const added = installState !== "available";
+  $("install-offer-copy").textContent = installState === "installed" ? "Ready on your Home Screen."
+    : added ? "Finish adding Roof Tiles." : "Your game, one tap away.";
+  $("open-install").textContent = installState === "installed" ? "How to open" : added ? "Next steps" : "Add app";
+  $("install-heading").textContent = installState === "installed" ? "Open your home-screen app"
+    : added ? "Finish installing Roof Tiles" : "Install Roof Tiles";
+  $("install-now").hidden = added || !deferredInstallPrompt || !isSecureContext;
+  $("install-instructions").textContent = added
+    ? (installState === "installed" ? "Open Roof Tiles from your Home Screen to play full screen." : "Finish installation, then open Roof Tiles from your Home Screen.")
+    : !isSecureContext
+      ? "This Wi-Fi address can’t install apps. A secure HTTPS link is needed. You can still play here in your browser."
+      : deferredInstallPrompt
+        ? "Choose Install app below, then confirm in your browser."
+        : appleMobile
+          ? "In Safari, tap Share, choose Add to Home Screen, then tap Add."
+          : /Android/.test(navigator.userAgent)
+            ? "Open your browser menu and choose Install app or Add to Home screen. If neither appears, try opening this page in Chrome."
+            : "Open your browser menu and choose Install app or Add to Home Screen. Available options depend on your browser.";
+}
+
+$("open-install").addEventListener("click", () => {
+  $("install-error").hidden = true;
+  updateInstallOffer();
+  $("install-dialog").showModal();
+});
+$("install-now").addEventListener("click", async () => {
+  if (!deferredInstallPrompt) return;
+  const prompt = deferredInstallPrompt;
+  deferredInstallPrompt = null;
+  $("install-now").disabled = true;
+  $("install-error").hidden = true;
+  try {
+    await prompt.prompt();
+    const choice = await prompt.userChoice;
+    if (choice.outcome === "accepted" && installState !== "installed") installState = "requested";
+    $("install-dialog").close();
+  } catch (error) {
+    $("install-error").textContent = `Installation couldn’t open: ${error.message} Try your browser’s menu instead.`;
+    $("install-error").hidden = false;
+  } finally {
+    $("install-now").disabled = false;
+    updateInstallOffer();
+  }
+});
+window.addEventListener("beforeinstallprompt", event => {
+  if (!mobileDevice || standaloneDisplay.matches || navigator.standalone === true) return;
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  updateInstallOffer();
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  installState = "installed";
+  $("install-dialog").close();
+  updateInstallOffer();
+});
+standaloneDisplay.addEventListener("change", updateInstallOffer);
+
+state = readSave();
+render();
+updateInstallOffer();
+if (!$("install-offer").hidden) $("install-dialog").showModal();
+loadDictionary();
+if ("serviceWorker" in navigator) {
+  $("offline-status").textContent = "Preparing offline play…";
+  const offlineTimeout = setTimeout(() => {
+    $("offline-status").textContent = "Offline setup incomplete. Keep this page open.";
+  }, 15000);
+  navigator.serviceWorker.register("./sw.js").then(registration => {
+    const showReady = () => {
+      clearTimeout(offlineTimeout);
+      $("offline-status").textContent = "Offline ready on this device.";
+    };
+    if (registration.active) showReady();
+    const worker = registration.installing;
+    if (worker) worker.addEventListener("statechange", () => {
+      if (worker.state === "activated") showReady();
+      if (worker.state === "redundant") {
+        clearTimeout(offlineTimeout);
+        $("offline-status").textContent = "Offline setup failed. Reconnect and reload.";
+      }
+    });
+  }).catch(error => {
+    clearTimeout(offlineTimeout);
+    $("offline-status").textContent = `Offline setup failed: ${error.message}`;
+  });
+} else {
+  $("offline-status").textContent = "Offline installation unavailable. Keep this page open.";
+}

@@ -1,0 +1,231 @@
+export const POINTS = Object.freeze({
+  A: 1, B: 3, C: 3, D: 2, E: 1, F: 4, G: 2, H: 4, I: 1, J: 8, K: 5,
+  L: 1, M: 3, N: 1, O: 1, P: 3, Q: 10, R: 1, S: 1, T: 1, U: 1, V: 4,
+  W: 4, X: 8, Y: 4, Z: 10, "?": 0
+});
+const COUNTS = {
+  A: 9, B: 2, C: 2, D: 4, E: 12, F: 2, G: 3, H: 2, I: 9, J: 1, K: 1,
+  L: 4, M: 2, N: 6, O: 8, P: 2, Q: 1, R: 6, S: 4, T: 6, U: 4, V: 2,
+  W: 2, X: 1, Y: 2, Z: 1, "?": 2
+};
+const PATTERN = [
+  "3W .. .. 2L .. .. .. 3W .. .. .. 2L .. .. 3W",
+  ".. 2W .. .. .. 3L .. .. .. 3L .. .. .. 2W ..",
+  ".. .. 2W .. .. .. 2L .. 2L .. .. .. 2W .. ..",
+  "2L .. .. 2W .. .. .. 2L .. .. .. 2W .. .. 2L",
+  ".. .. .. .. 2W .. .. .. .. .. 2W .. .. .. ..",
+  ".. 3L .. .. .. 3L .. .. .. 3L .. .. .. 3L ..",
+  ".. .. 2L .. .. .. 2L .. 2L .. .. .. 2L .. ..",
+  "3W .. .. 2L .. .. .. 2W .. .. .. 2L .. .. 3W"
+];
+export const PREMIUMS = Object.freeze(Array.from({ length: 225 }, (_, index) => {
+  const row = Math.floor(index / 15);
+  const label = PATTERN[Math.min(row, 14 - row)].split(" ")[index % 15];
+  return Object.freeze({
+    letter: label.endsWith("L") ? Number(label[0]) : 1,
+    word: label.endsWith("W") ? Number(label[0]) : 1,
+    label: label === ".." ? "" : label
+  });
+}));
+const isLetter = value => typeof value === "string" && /^[A-Z]$/.test(value);
+const isTile = value => isLetter(value) || value === "?";
+const rackValue = rack => rack.reduce((sum, tile) => sum + POINTS[tile], 0);
+
+function shuffle(bag, random) {
+  for (let index = bag.length - 1; index > 0; index--) {
+    const value = random();
+    if (!Number.isFinite(value) || value < 0 || value >= 1) throw new Error("Random values must be between zero and one.");
+    const other = Math.floor(value * (index + 1));
+    [bag[index], bag[other]] = [bag[other], bag[index]];
+  }
+  return bag;
+}
+
+export function createGame(names = ["Sam", "Rose"], random = Math.random) {
+  if (!Array.isArray(names) || names.length !== 2 || names.some(name =>
+    typeof name !== "string" || !name.trim() || name.trim().length > 24)) {
+    throw new Error("Choose two player names, each between 1 and 24 characters.");
+  }
+  const bag = shuffle(Object.entries(COUNTS).flatMap(([letter, count]) => Array(count).fill(letter)), random);
+  return {
+    board: Array(225).fill(null),
+    players: names.map(name => ({ name: name.trim(), score: 0, rack: bag.splice(-7) })),
+    currentPlayer: 0, bag, scorelessTurns: 0, over: false, turn: 1,
+    lastMove: `${names[0].trim()} starts. Place a word across the center star.`
+  };
+}
+
+function neighbor(index, step) {
+  const next = index + step;
+  if (next < 0 || next >= 225) return -1;
+  if (Math.abs(step) === 1 && Math.floor(next / 15) !== Math.floor(index / 15)) return -1;
+  return next;
+}
+
+function collectWord(board, index, step) {
+  let start = index;
+  while (neighbor(start, -step) !== -1 && board[neighbor(start, -step)]) start = neighbor(start, -step);
+  const indices = [];
+  for (let current = start; current !== -1 && board[current]; current = neighbor(current, step)) indices.push(current);
+  return { key: `${start}:${step}`, indices, word: indices.map(i => board[i].letter).join("") };
+}
+
+const invalid = error => ({ valid: false, error, score: 0, words: [] });
+
+function analyzeMove(state, placements, dictionary) {
+  if (!state || state.over) return invalid("This game is over. Start a new game to play again.");
+  if (!dictionary || typeof dictionary.has !== "function") return invalid("Load the English dictionary before playing a word.");
+  if (!Array.isArray(placements) || !placements.length) return invalid("Place at least one letter first.");
+  const rack = state.players[state.currentPlayer].rack;
+  const usedSquares = new Set();
+  const usedRack = new Set();
+  for (const tile of placements) {
+    if (!tile || !Number.isInteger(tile.index) || tile.index < 0 || tile.index >= 225) return invalid("Choose a square on the board.");
+    if (!Number.isInteger(tile.rackIndex) || tile.rackIndex < 0 || tile.rackIndex >= rack.length) return invalid("Choose a letter from your rack.");
+    if (!isLetter(tile.letter)) return invalid("Choose a letter from A to Z for each tile.");
+    if (usedSquares.has(tile.index)) return invalid("Two letters cannot share a square.");
+    if (usedRack.has(tile.rackIndex)) return invalid("A rack tile can only be used once.");
+    if (state.board[tile.index]) return invalid("A played letter cannot be replaced.");
+    if (rack[tile.rackIndex] !== "?" && rack[tile.rackIndex] !== tile.letter) return invalid("That letter does not match your rack.");
+    usedSquares.add(tile.index);
+    usedRack.add(tile.rackIndex);
+  }
+  const rows = new Set(placements.map(tile => Math.floor(tile.index / 15)));
+  const columns = new Set(placements.map(tile => tile.index % 15));
+  if (rows.size > 1 && columns.size > 1) return invalid("Place all your new letters in one row or one column.");
+  const board = state.board.slice();
+  for (const tile of placements) board[tile.index] = { letter: tile.letter, blank: rack[tile.rackIndex] === "?" };
+  const sorted = placements.map(tile => tile.index).sort((a, b) => a - b);
+  const step = rows.size === 1 ? 1 : 15;
+  for (let index = sorted[0]; index <= sorted.at(-1); index += step) {
+    if (!board[index]) return invalid("Fill the gaps between your new letters.");
+  }
+  const firstMove = !state.board.some(Boolean);
+  if (firstMove && !usedSquares.has(112)) return invalid("Your first word must cross the center star.");
+  if (!firstMove && !placements.some(tile =>
+    [1, -1, 15, -15].some(direction => state.board[neighbor(tile.index, direction)]))) {
+    return invalid("Connect your word to a letter already on the board.");
+  }
+  const words = new Map();
+  for (const tile of placements) {
+    for (const direction of [1, 15]) {
+      const word = collectWord(board, tile.index, direction);
+      if (word.indices.length > 1) words.set(word.key, word);
+    }
+  }
+  if (!words.size) return invalid("Make a word with at least two letters.");
+  for (const { word } of words.values()) {
+    if (!dictionary.has(word)) return invalid(`“${word}” is not in this game's English dictionary.`);
+  }
+  let score = 0;
+  for (const { indices } of words.values()) {
+    let wordScore = 0;
+    let wordMultiplier = 1;
+    for (const index of indices) {
+      const tile = board[index];
+      const value = tile.blank ? 0 : POINTS[tile.letter];
+      wordScore += value * (usedSquares.has(index) ? PREMIUMS[index].letter : 1);
+      if (usedSquares.has(index)) wordMultiplier *= PREMIUMS[index].word;
+    }
+    score += wordScore * wordMultiplier;
+  }
+  if (placements.length === 7) score += 50;
+  return { valid: true, error: "", score, words: [...words.values()].map(item => item.word), board };
+}
+
+export function evaluateMove(state, placements, dictionary) {
+  const { board, ...result } = analyzeMove(state, placements, dictionary);
+  return result;
+}
+
+function finishTurn(state, actingPlayer) {
+  if (state.bag.length === 0 && state.players[actingPlayer].rack.length === 0) {
+    const remaining = rackValue(state.players[1 - actingPlayer].rack);
+    state.players[actingPlayer].score += remaining;
+    state.players[1 - actingPlayer].score -= remaining;
+    state.over = true;
+    state.lastMove += " Bag and rack empty; final letter adjustments applied.";
+  } else if (state.scorelessTurns >= 6) {
+    state.players.forEach(player => { player.score -= rackValue(player.rack); });
+    state.over = true;
+    state.lastMove += " Six turns without points; remaining letter values deducted.";
+  }
+  return state;
+}
+
+function nextTurn(state) {
+  return {
+    ...state,
+    players: state.players.map(player => ({ ...player, rack: [...player.rack] })),
+    bag: [...state.bag], currentPlayer: 1 - state.currentPlayer, turn: state.turn + 1
+  };
+}
+
+export function playMove(state, placements, dictionary) {
+  const result = analyzeMove(state, placements, dictionary);
+  if (!result.valid) throw new Error(result.error);
+  const next = nextTurn(state);
+  const player = next.players[state.currentPlayer];
+  const used = new Set(placements.map(tile => tile.rackIndex));
+  player.rack = player.rack.filter((_, index) => !used.has(index));
+  player.rack.push(...next.bag.splice(-Math.min(7 - player.rack.length, next.bag.length)));
+  player.score += result.score;
+  next.board = result.board;
+  next.scorelessTurns = result.score > 0 ? 0 : state.scorelessTurns + 1;
+  next.lastMove = `${player.name} played ${result.words.join(" + ")} for ${result.score} points.`;
+  return finishTurn(next, state.currentPlayer);
+}
+
+export function passTurn(state) {
+  if (!state || state.over) throw new Error("This game has already ended.");
+  const next = nextTurn(state);
+  next.scorelessTurns++;
+  next.lastMove = `${state.players[state.currentPlayer].name} passed.`;
+  return finishTurn(next, state.currentPlayer);
+}
+
+export function exchangeTiles(state, rackIndices, random = Math.random) {
+  if (!state || state.over) throw new Error("This game has already ended.");
+  if (state.bag.length < 7) throw new Error("At least seven letters must remain in the bag to exchange.");
+  const rack = state.players[state.currentPlayer].rack;
+  if (!Array.isArray(rackIndices) || !rackIndices.length ||
+    new Set(rackIndices).size !== rackIndices.length ||
+    rackIndices.some(index => !Number.isInteger(index) || index < 0 || index >= rack.length)) {
+    throw new Error("Choose one or more different letters from your rack to exchange.");
+  }
+  const next = nextTurn(state);
+  const indices = new Set(rackIndices);
+  const replacements = next.bag.splice(-rackIndices.length);
+  next.players[state.currentPlayer].rack = [...rack.filter((_, index) => !indices.has(index)), ...replacements];
+  next.bag.push(...rackIndices.map(index => rack[index]));
+  shuffle(next.bag, random);
+  next.scorelessTurns++;
+  next.lastMove = `${state.players[state.currentPlayer].name} exchanged ${rackIndices.length} letters.`;
+  return finishTurn(next, state.currentPlayer);
+}
+
+export function isValidState(state) {
+  if (!state || typeof state !== "object" || !Array.isArray(state.board) || state.board.length !== 225) return false;
+  if (!Array.isArray(state.players) || state.players.length !== 2 || !Array.isArray(state.bag)) return false;
+  if (state.currentPlayer !== 0 && state.currentPlayer !== 1) return false;
+  if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;
+  if (!Number.isInteger(state.scorelessTurns) || state.scorelessTurns < 0 || state.scorelessTurns > 6) return false;
+  if (typeof state.lastMove !== "string" || state.lastMove.length > 1000) return false;
+  const counts = Object.fromEntries(Object.keys(COUNTS).map(letter => [letter, 0]));
+  for (const tile of state.board) {
+    if (tile === null) continue;
+    if (!tile || !isLetter(tile.letter) || typeof tile.blank !== "boolean") return false;
+    counts[tile.blank ? "?" : tile.letter]++;
+  }
+  for (const player of state.players) {
+    if (!player || typeof player.name !== "string" || !player.name.trim() || player.name.length > 24) return false;
+    if (!Number.isSafeInteger(player.score) || !Array.isArray(player.rack) || player.rack.length > 7) return false;
+    if (!player.rack.every(isTile)) return false;
+    for (const tile of player.rack) counts[tile]++;
+  }
+  if (state.bag.length > 100 || !state.bag.every(isTile)) return false;
+  for (const tile of state.bag) counts[tile]++;
+  if (Object.entries(COUNTS).some(([letter, count]) => counts[letter] !== count)) return false;
+  const ended = state.scorelessTurns === 6 || (state.bag.length === 0 && state.players.some(player => player.rack.length === 0));
+  return state.over === ended;
+}

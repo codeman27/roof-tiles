@@ -1,0 +1,49 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check syntax and test
+        run: |
+          node --check app.js
+          node --check sw.js
+          node --test engine.test.mjs
+      - name: Build production assets
+        run: node deploy/build.mjs
+      - name: Set AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Upload site files
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+        run: aws s3 sync dist/ "s3://${SITE_BUCKET}" --delete --cache-control "no-cache"
+      - name: Set manifest content type
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+        run: >
+          aws s3 cp dist/manifest.webmanifest "s3://${SITE_BUCKET}/manifest.webmanifest"
+          --content-type "application/manifest+json" --cache-control "no-cache"
+      - name: Invalidate CloudFront
+        env:
+          DISTRIBUTION_ID: ${{ secrets.DISTRIBUTION_ID }}
+        run: aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"
