@@ -1,4 +1,4 @@
-const CACHE = "wordwell-local-v12";
+const CACHE = "wordwell-local-v13";
 const ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./engine.mjs", "./data/words.txt", "./data/word-list-license.txt", "./manifest.webmanifest", "./brand-logo.png", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", event => {

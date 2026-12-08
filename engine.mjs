@@ -8,7 +8,8 @@ const COUNTS = {
   L: 4, M: 2, N: 6, O: 8, P: 2, Q: 1, R: 6, S: 4, T: 6, U: 4, V: 2,
   W: 2, X: 1, Y: 2, Z: 1, "?": 2
 };
-const PATTERN = [
+export const BOARD_SIZE = 11;
+const LEGACY_PATTERN = [
   "3W .. .. 2L .. .. .. 3W .. .. .. 2L .. .. 3W",
   ".. 2W .. .. .. 3L .. .. .. 3L .. .. .. 2W ..",
   ".. .. 2W .. .. .. 2L .. 2L .. .. .. 2W .. ..",
@@ -18,15 +19,29 @@ const PATTERN = [
   ".. .. 2L .. .. .. 2L .. 2L .. .. .. 2L .. ..",
   "3W .. .. 2L .. .. .. 2W .. .. .. 2L .. .. 3W"
 ];
-export const PREMIUMS = Object.freeze(Array.from({ length: 225 }, (_, index) => {
-  const row = Math.floor(index / 15);
-  const label = PATTERN[Math.min(row, 14 - row)].split(" ")[index % 15];
-  return Object.freeze({
-    letter: label.endsWith("L") ? Number(label[0]) : 1,
-    word: label.endsWith("W") ? Number(label[0]) : 1,
-    label: label === ".." ? "" : label
-  });
-}));
+const PATTERN = [
+  "3W .. .. 2L .. 3W .. 2L .. .. 3W",
+  ".. 2W .. .. .. 3L .. .. .. 2W ..",
+  ".. .. 2W .. .. 2L .. .. 2W .. ..",
+  "2L .. .. 2W .. .. .. 2W .. .. 2L",
+  ".. .. .. .. 2W .. 2W .. .. .. ..",
+  "3W 3L 2L .. .. 2W .. .. 2L 3L 3W"
+];
+function makePremiums(pattern, size) {
+  return Object.freeze(Array.from({ length: size * size }, (_, index) => {
+    const row = Math.floor(index / size);
+    const label = pattern[Math.min(row, size - 1 - row)].split(" ")[index % size];
+    return Object.freeze({
+      letter: label.endsWith("L") ? Number(label[0]) : 1,
+      word: label.endsWith("W") ? Number(label[0]) : 1,
+      label: label === ".." ? "" : label
+    });
+  }));
+}
+export const PREMIUMS = makePremiums(PATTERN, BOARD_SIZE);
+const LEGACY_PREMIUMS = makePremiums(LEGACY_PATTERN, 15);
+export const getBoardSize = state => state.board.length === 225 ? 15 : BOARD_SIZE;
+export const getPremiums = state => getBoardSize(state) === 15 ? LEGACY_PREMIUMS : PREMIUMS;
 const isLetter = value => typeof value === "string" && /^[A-Z]$/.test(value);
 const isTile = value => isLetter(value) || value === "?";
 const rackValue = rack => rack.reduce((sum, tile) => sum + POINTS[tile], 0);
@@ -48,25 +63,25 @@ export function createGame(names = ["Sam", "Rose"], random = Math.random) {
   }
   const bag = shuffle(Object.entries(COUNTS).flatMap(([letter, count]) => Array(count).fill(letter)), random);
   return {
-    board: Array(225).fill(null),
+    board: Array(BOARD_SIZE * BOARD_SIZE).fill(null),
     players: names.map(name => ({ name: name.trim(), score: 0, rack: bag.splice(-7) })),
     currentPlayer: 0, bag, scorelessTurns: 0, over: false, turn: 1,
     lastMove: `${names[0].trim()} starts. Place a word across the center star.`
   };
 }
 
-function neighbor(index, step) {
+function neighbor(index, step, size) {
   const next = index + step;
-  if (next < 0 || next >= 225) return -1;
-  if (Math.abs(step) === 1 && Math.floor(next / 15) !== Math.floor(index / 15)) return -1;
+  if (next < 0 || next >= size * size) return -1;
+  if (Math.abs(step) === 1 && Math.floor(next / size) !== Math.floor(index / size)) return -1;
   return next;
 }
 
-function collectWord(board, index, step) {
+function collectWord(board, index, step, size) {
   let start = index;
-  while (neighbor(start, -step) !== -1 && board[neighbor(start, -step)]) start = neighbor(start, -step);
+  while (neighbor(start, -step, size) !== -1 && board[neighbor(start, -step, size)]) start = neighbor(start, -step, size);
   const indices = [];
-  for (let current = start; current !== -1 && board[current]; current = neighbor(current, step)) indices.push(current);
+  for (let current = start; current !== -1 && board[current]; current = neighbor(current, step, size)) indices.push(current);
   return { key: `${start}:${step}`, indices, word: indices.map(i => board[i].letter).join("") };
 }
 
@@ -77,10 +92,12 @@ function analyzeMove(state, placements, dictionary) {
   if (!dictionary || typeof dictionary.has !== "function") return invalid("Load the English dictionary before playing a word.");
   if (!Array.isArray(placements) || !placements.length) return invalid("Place at least one letter first.");
   const rack = state.players[state.currentPlayer].rack;
+  const size = getBoardSize(state);
+  const premiums = getPremiums(state);
   const usedSquares = new Set();
   const usedRack = new Set();
   for (const tile of placements) {
-    if (!tile || !Number.isInteger(tile.index) || tile.index < 0 || tile.index >= 225) return invalid("Choose a square on the board.");
+    if (!tile || !Number.isInteger(tile.index) || tile.index < 0 || tile.index >= size * size) return invalid("Choose a square on the board.");
     if (!Number.isInteger(tile.rackIndex) || tile.rackIndex < 0 || tile.rackIndex >= rack.length) return invalid("Choose a letter from your rack.");
     if (!isLetter(tile.letter)) return invalid("Choose a letter from A to Z for each tile.");
     if (usedSquares.has(tile.index)) return invalid("Two letters cannot share a square.");
@@ -90,26 +107,26 @@ function analyzeMove(state, placements, dictionary) {
     usedSquares.add(tile.index);
     usedRack.add(tile.rackIndex);
   }
-  const rows = new Set(placements.map(tile => Math.floor(tile.index / 15)));
-  const columns = new Set(placements.map(tile => tile.index % 15));
+  const rows = new Set(placements.map(tile => Math.floor(tile.index / size)));
+  const columns = new Set(placements.map(tile => tile.index % size));
   if (rows.size > 1 && columns.size > 1) return invalid("Place all your new letters in one row or one column.");
   const board = state.board.slice();
   for (const tile of placements) board[tile.index] = { letter: tile.letter, blank: rack[tile.rackIndex] === "?" };
   const sorted = placements.map(tile => tile.index).sort((a, b) => a - b);
-  const step = rows.size === 1 ? 1 : 15;
+  const step = rows.size === 1 ? 1 : size;
   for (let index = sorted[0]; index <= sorted.at(-1); index += step) {
     if (!board[index]) return invalid("Fill the gaps between your new letters.");
   }
   const firstMove = !state.board.some(Boolean);
-  if (firstMove && !usedSquares.has(112)) return invalid("Your first word must cross the center star.");
+  if (firstMove && !usedSquares.has(Math.floor(size * size / 2))) return invalid("Your first word must cross the center star.");
   if (!firstMove && !placements.some(tile =>
-    [1, -1, 15, -15].some(direction => state.board[neighbor(tile.index, direction)]))) {
+    [1, -1, size, -size].some(direction => state.board[neighbor(tile.index, direction, size)]))) {
     return invalid("Connect your word to a letter already on the board.");
   }
   const words = new Map();
   for (const tile of placements) {
-    for (const direction of [1, 15]) {
-      const word = collectWord(board, tile.index, direction);
+    for (const direction of [1, size]) {
+      const word = collectWord(board, tile.index, direction, size);
       if (word.indices.length > 1) words.set(word.key, word);
     }
   }
@@ -124,8 +141,8 @@ function analyzeMove(state, placements, dictionary) {
     for (const index of indices) {
       const tile = board[index];
       const value = tile.blank ? 0 : POINTS[tile.letter];
-      wordScore += value * (usedSquares.has(index) ? PREMIUMS[index].letter : 1);
-      if (usedSquares.has(index)) wordMultiplier *= PREMIUMS[index].word;
+      wordScore += value * (usedSquares.has(index) ? premiums[index].letter : 1);
+      if (usedSquares.has(index)) wordMultiplier *= premiums[index].word;
     }
     score += wordScore * wordMultiplier;
   }
@@ -205,7 +222,7 @@ export function exchangeTiles(state, rackIndices, random = Math.random) {
 }
 
 export function isValidState(state) {
-  if (!state || typeof state !== "object" || !Array.isArray(state.board) || state.board.length !== 225) return false;
+  if (!state || typeof state !== "object" || !Array.isArray(state.board) || ![BOARD_SIZE * BOARD_SIZE, 225].includes(state.board.length)) return false;
   if (!Array.isArray(state.players) || state.players.length !== 2 || !Array.isArray(state.bag)) return false;
   if (state.currentPlayer !== 0 && state.currentPlayer !== 1) return false;
   if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;

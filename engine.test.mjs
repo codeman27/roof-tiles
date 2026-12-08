@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState, PREMIUMS } from "./engine.mjs";
+import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState, getBoardSize, getPremiums, PREMIUMS } from "./engine.mjs";
 
 const dictionary = new Set(["CAT", "CATS", "AT", "AS", "TO", "CAR", "ART", "RAT", "CART", "RAIN", "READ", "RATE", "RETAINS", "DOG", "ZA", "AA"]);
 const tile = (letter, blank = false) => ({ letter, blank });
@@ -121,12 +121,13 @@ test("canonical corner triples, letter bonuses and seven-letter bonus", () => {
   assert.equal(result.score, 66);
 });
 
-test("board premium arrangement is symmetric with expected classic counts", () => {
-  assert.equal(PREMIUMS.filter(item => item.label === "3W").length, 8);
-  assert.equal(PREMIUMS.filter(item => item.label === "2W").length, 17);
-  assert.equal(PREMIUMS.filter(item => item.label === "3L").length, 12);
-  assert.equal(PREMIUMS.filter(item => item.label === "2L").length, 24);
-  for (let index = 0; index < 225; index++) assert.deepEqual(PREMIUMS[index], PREMIUMS[224 - index]);
+test("legacy board saves retain their classic bonus layout", () => {
+  const premiums = getPremiums(fixture());
+  assert.equal(premiums.filter(item => item.label === "3W").length, 8);
+  assert.equal(premiums.filter(item => item.label === "2W").length, 17);
+  assert.equal(premiums.filter(item => item.label === "3L").length, 12);
+  assert.equal(premiums.filter(item => item.label === "2L").length, 24);
+  for (let index = 0; index < 225; index++) assert.deepEqual(premiums[index], premiums[224 - index]);
 });
 
 test("empty bag alone does not end play; rack-out transfers remaining points", () => {
@@ -191,6 +192,7 @@ test("exchange draws before returning tiles, conserves inventory, and can end pl
 
 test("real inventory and assigned blanks survive validation after play and exchange", () => {
   let state = createGame();
+  state.board = Array(225).fill(null);
   const pool = [...state.bag, ...state.players.flatMap(player => player.rack)];
   const take = word => [...word].map(letter => {
     const index = pool.indexOf(letter);
@@ -205,4 +207,60 @@ test("real inventory and assigned blanks survive validation after play and excha
   assert.equal(isValidState(state), true);
   state = exchangeTiles(state, [0, 1]);
   assert.equal(isValidState(state), true);
+});
+
+test("11 by 11 games score openings and crossings using the smaller board", () => {
+  const state = fixture("CATRAIN");
+  state.board = Array(121).fill(null);
+  const move = [placement(59, 0, "C"), placement(60, 1, "A"), placement(61, 2, "T")];
+  assert.deepEqual(evaluateMove(state, move, dictionary), { valid: true, error: "", score: 10, words: ["CAT"] });
+  const vertical = [placement(49, 0, "C"), placement(60, 1, "A"), placement(71, 2, "T")];
+  assert.equal(evaluateMove(state, vertical, dictionary).score, 10);
+  state.board[59] = tile("C");
+  state.board[61] = tile("T");
+  state.board[49] = tile("R");
+  state.board[71] = tile("T");
+  assert.deepEqual(evaluateMove(state, [placement(60, 1, "A")], dictionary),
+    { valid: true, error: "", score: 16, words: ["CAT", "RAT"] });
+});
+
+test("smaller board bounds, center, row edges, and seven-letter bonuses are enforced", () => {
+  const state = fixture("CATRAIN");
+  state.board = Array(121).fill(null);
+  for (const move of [
+    [placement(121, 0, "C")],
+    [placement(112, 0, "C"), placement(113, 1, "A"), placement(114, 2, "T")],
+    [placement(60, 0, "C"), placement(72, 1, "A")]
+  ]) assert.equal(evaluateMove(state, move, dictionary).valid, false);
+  state.board[10] = tile("C");
+  assert.equal(evaluateMove(state, [placement(11, 1, "A"), placement(12, 2, "T")], dictionary).valid, false);
+  const bingo = fixture("RETAINS");
+  bingo.board = Array(121).fill(null);
+  assert.equal(evaluateMove(bingo, [..."RETAINS"].map((letter, i) => placement(57 + i, i, letter)), dictionary).score, 68);
+});
+
+test("new-board inventory, blanks, saves, and symmetric bonuses stay valid", () => {
+  let state = createGame();
+  assert.equal(getBoardSize(state), 11);
+  const pool = [...state.bag, ...state.players.flatMap(player => player.rack)];
+  const take = word => [...word].map(letter => {
+    const index = pool.indexOf(letter);
+    assert.notEqual(index, -1);
+    return pool.splice(index, 1)[0];
+  });
+  state.players[0].rack = take("C?TRAIN");
+  state.players[1].rack = take("DOGSEAT");
+  state.bag = pool;
+  state = playMove(state, [placement(59, 0, "C"), placement(60, 1, "A"), placement(61, 2, "T")], dictionary);
+  assert.equal(state.players[0].score, 8);
+  assert.deepEqual(state.board[60], tile("A", true));
+  assert.equal(isValidState(JSON.parse(JSON.stringify(state))), true);
+  state = exchangeTiles(state, [0, 1]);
+  assert.equal(isValidState(state), true);
+  for (let index = 0; index < 121; index++) {
+    const row = Math.floor(index / 11);
+    const column = index % 11;
+    assert.deepEqual(PREMIUMS[index], PREMIUMS[120 - index]);
+    assert.deepEqual(PREMIUMS[index], PREMIUMS[column * 11 + row]);
+  }
 });

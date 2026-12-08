@@ -2,7 +2,11 @@
 
 A calm, mobile-first word game with classic scoring, strict offline English
 word checking, private two-player pass-and-play, touch/mouse tile dragging,
-local saves, and installable PWA support. Friends are currently a preview;
+local saves, and installable PWA support. New games use an 11-by-11 board with
+a symmetric bonus layout. Rack letters keep seven fixed slots as you play.
+Empty legacy boards switch to the smaller board; in-progress 15-by-15 saves
+remain playable on their original board, with their original bonuses.
+Friends are currently a preview;
 online multiplayer is not implemented.
 
 ## Run and test

@@ -1,4 +1,4 @@
-import { POINTS, PREMIUMS, createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState } from "./engine.mjs";
+import { BOARD_SIZE, POINTS, getBoardSize, getPremiums, createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState } from "./engine.mjs";
 
 const $ = id => document.getElementById(id);
 const SAVE_KEY = "wordwell-local-v1";
@@ -10,7 +10,7 @@ let selected = null;
 let exchanging = false;
 let exchangeSelection = new Set();
 let activeScreen = "home";
-let focusedCell = 112;
+let focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
 let blankTarget = null;
 let confirmAction = null;
 let rulesPage = 0;
@@ -39,6 +39,9 @@ function readSave() {
     const envelope = JSON.parse(saved);
     if (envelope.version !== 1 || !isValidState(envelope.state)) {
       throw new Error("The saved game has an unsupported or damaged format.");
+    }
+    if (envelope.state.board.length === 225 && !envelope.state.board.some(Boolean)) {
+      envelope.state.board = Array(BOARD_SIZE * BOARD_SIZE).fill(null);
     }
     return envelope.state;
   } catch (error) {
@@ -240,16 +243,21 @@ function renderBoard() {
   cancelTileDrag();
   const board = $("board");
   board.replaceChildren();
-  for (let index = 0; index < 225; index++) {
+  const size = getBoardSize(state);
+  const premiums = getPremiums(state);
+  board.style.setProperty("--board-size", size);
+  board.setAttribute("aria-label", `${size} by ${size} word game board`);
+  if (focusedCell >= state.board.length) focusedCell = Math.floor(state.board.length / 2);
+  for (let index = 0; index < state.board.length; index++) {
     const draft = placements.find(tile => tile.index === index);
     const tile = draft ? { letter: draft.letter, blank: state.players[state.currentPlayer].rack[draft.rackIndex] === "?" } : state.board[index];
-    const premium = PREMIUMS[index];
+    const premium = premiums[index];
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className = "board-cell";
     cell.dataset.index = index;
     cell.tabIndex = index === focusedCell ? 0 : -1;
-    const coordinate = `Row ${Math.floor(index / 15) + 1}, column ${index % 15 + 1}`;
+    const coordinate = `Row ${Math.floor(index / size) + 1}, column ${index % size + 1}`;
     if (tile) {
       cell.classList.add("letter");
       if (draft) cell.classList.add("draft");
@@ -262,8 +270,9 @@ function renderBoard() {
     } else {
       if (premium.word > 1) cell.classList.add("word-bonus");
       if (premium.letter > 1) cell.classList.add("letter-bonus");
-      cell.textContent = index === 112 ? "★" : premium.label;
-      cell.setAttribute("aria-label", `${coordinate}: ${index === 112 ? "center star, " : ""}${premium.label || "empty"}`);
+      const center = index === Math.floor(state.board.length / 2);
+      cell.textContent = center ? "★" : premium.label;
+      cell.setAttribute("aria-label", `${coordinate}: ${center ? "center star, " : ""}${premium.label || "empty"}`);
     }
     board.append(cell);
   }
@@ -273,8 +282,16 @@ function renderRack() {
   cancelTileDrag();
   const rack = $("rack");
   rack.replaceChildren();
-  state.players[state.currentPlayer].rack.forEach((letter, rackIndex) => {
-    if (placements.some(tile => tile.rackIndex === rackIndex)) return;
+  const letters = state.players[state.currentPlayer].rack;
+  for (let rackIndex = 0; rackIndex < 7; rackIndex++) {
+    const letter = letters[rackIndex];
+    if (!letter || placements.some(tile => tile.rackIndex === rackIndex)) {
+      const space = document.createElement("span");
+      space.className = "rack-space";
+      space.setAttribute("aria-hidden", "true");
+      rack.append(space);
+      continue;
+    }
     const button = document.createElement("button");
     button.type = "button";
     button.className = "rack-tile";
@@ -300,7 +317,7 @@ function renderRack() {
         : (selected === null ? "Choose a letter when you’re ready." : `${letter === "?" ? "Blank" : letter} selected. Now choose an empty square.`));
     });
     rack.append(button);
-  });
+  }
   $("bag-count").textContent = `${state.bag.length} left in the bag`;
   $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[state.currentPlayer].name}’s letters`;
   $("swap-tiles").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Exchange";
@@ -439,9 +456,10 @@ $("game-menu").addEventListener("click", () => $("game-menu-dialog").showModal()
 $("board").addEventListener("keydown", event => {
   const index = Number(event.target.dataset.index);
   if (!Number.isInteger(index)) return;
-  const row = Math.floor(index / 15);
-  const col = index % 15;
-  const destinations = { ArrowLeft: row * 15 + Math.max(0, col - 1), ArrowRight: row * 15 + Math.min(14, col + 1), ArrowUp: Math.max(0, row - 1) * 15 + col, ArrowDown: Math.min(14, row + 1) * 15 + col };
+  const size = getBoardSize(state);
+  const row = Math.floor(index / size);
+  const col = index % size;
+  const destinations = { ArrowLeft: row * size + Math.max(0, col - 1), ArrowRight: row * size + Math.min(size - 1, col + 1), ArrowUp: Math.max(0, row - 1) * size + col, ArrowDown: Math.min(size - 1, row + 1) * size + col };
   if (!(event.key in destinations)) return;
   event.preventDefault();
   focusedCell = destinations[event.key];
