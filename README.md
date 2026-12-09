@@ -4,6 +4,12 @@ A calm, mobile-first word game with classic scoring, strict offline English
 word checking, private two-player pass-and-play, touch/mouse tile dragging,
 local saves, and installable PWA support. New games use an 11-by-11 board with
 a symmetric bonus layout. Rack letters keep seven fixed slots as you play.
+Unplayed board tiles turn green for a valid move with a circular total-score
+badge, or clay red with an exclamation badge for an invalid move. The total
+includes crossing words and bonuses. Detailed feedback remains available to
+screen readers and on tile hover; choosing Play word on an invalid move also
+shows the reason. While the dictionary loads, tiles stay neutral with a
+waiting badge rather than falsely reporting a word as invalid.
 The tiles-left counter sits above the rack. Initial hands and replacement
 letters arrive one at a time when that player reveals their rack, with the
 counter decreasing for each tile. Draw progress is saved, so hiding the app or

@@ -236,6 +236,7 @@ function render() {
   $("rack").replaceChildren();
   $("board").replaceChildren();
   $("game-result").hidden = !state?.over;
+  if (needsHandoff) $("move-preview").textContent = "";
   if (!state) return;
   const current = state.players[state.currentPlayer];
   $("board-heading").textContent = `${state.players[0].name} & ${state.players[1].name}`;
@@ -410,7 +411,24 @@ function updatePreview() {
     : exchanging ? "Select letters to exchange."
       : result ? (result.valid ? `${result.words.join(" + ")} · ${result.score} points` : result.error)
         : "";
-  $("move-preview").classList.toggle("valid", Boolean(result?.valid));
+  $("board").querySelector(".move-badge")?.remove();
+  $("board").querySelector(".feedback-anchor")?.classList.remove("feedback-anchor");
+  $("board").querySelectorAll(".board-cell.draft").forEach(cell => {
+    cell.classList.toggle("move-valid", Boolean(result?.valid));
+    cell.classList.toggle("move-invalid", Boolean(result && !result.valid));
+    cell.title = $("move-preview").textContent;
+    cell.setAttribute("aria-describedby", "move-preview");
+  });
+  if (placements.length) {
+    const index = Math.max(...placements.map(tile => tile.index));
+    const anchor = $("board").querySelector(`[data-index="${index}"]`);
+    const badge = document.createElement("span");
+    badge.className = `move-badge ${result ? (result.valid ? "valid" : "invalid") : "pending"}`;
+    badge.textContent = result ? (result.valid ? result.score : "!") : "…";
+    badge.setAttribute("aria-hidden", "true");
+    anchor.classList.add("feedback-anchor");
+    anchor.append(badge);
+  }
   $("play-word").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
   $("play-word").disabled = drawingTiles() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
 }
@@ -464,6 +482,7 @@ document.addEventListener("pointermove", event => {
     drag.active = true;
     const bounds = drag.source.getBoundingClientRect();
     drag.ghost = drag.source.cloneNode(true);
+    drag.ghost.querySelector(".move-badge")?.remove();
     drag.ghost.className = "rack-tile tile-drag-ghost";
     drag.ghost.removeAttribute("data-index");
     drag.ghost.removeAttribute("data-rack-index");
