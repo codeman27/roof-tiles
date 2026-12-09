@@ -10,7 +10,9 @@ the points earned for that move, separate from their running total. This
 survives passes, exchanges, and reloads. Older saves start tracking on the next
 word played; a dash means no recorded play yet.
 On touchscreens, the highlighted drop target follows the center of the floating
-tile above your finger, including when returning a letter to the shelf.
+tile above your finger, including when returning a letter to the shelf. On the
+board, the tile snaps to the square it will land on; a red outline marks an
+occupied square.
 Unplayed board tiles turn green for a valid move with a circular total-score
 badge, or clay red with an exclamation badge for an invalid move. The total
 includes crossing words and bonuses. Detailed feedback remains available to

@@ -464,8 +464,7 @@ function cancelTileDrag() {
 }
 
 function positionTileDrag(event, drag) {
-  const width = drag.ghost.offsetWidth;
-  const height = drag.ghost.offsetHeight;
+  const { width, height } = drag;
   const left = Math.max(4, Math.min(innerWidth - width - 4, event.clientX - width / 2));
   const top = Math.max(4, Math.min(innerHeight - height - 4, event.clientY - (event.pointerType === "touch" ? height + 16 : height / 2)));
   drag.ghost.style.left = `${left}px`;
@@ -475,16 +474,50 @@ function positionTileDrag(event, drag) {
     : { x: event.clientX, y: event.clientY };
 }
 
-function tileDropTarget(x, y, drag) {
+function tileDropTarget(x, y) {
   const target = document.elementFromPoint(x, y);
   if (target?.closest("#rack-shelf")) {
     return $("rack-shelf");
   }
   const cell = target?.closest(".board-cell");
-  if (!cell) return null;
-  const index = Number(cell.dataset.index);
-  return state.board[index] || placements.some(tile => tile.index === index && tile.rackIndex !== drag.rackIndex)
-    ? null : cell;
+  if (cell) return cell;
+  const board = $("board");
+  if (target !== board) return null;
+  const size = getBoardSize(state);
+  const first = board.firstElementChild.getBoundingClientRect();
+  const last = board.lastElementChild.getBoundingClientRect();
+  if (x < first.left || x > last.right || y < first.top || y > last.bottom) return null;
+  const col = Math.round((x - (first.left + first.width / 2)) / ((last.left - first.left) / (size - 1)));
+  const row = Math.round((y - (first.top + first.height / 2)) / ((last.top - first.top) / (size - 1)));
+  return board.children[Math.max(0, Math.min(size - 1, row)) * size + Math.max(0, Math.min(size - 1, col))];
+}
+
+function canDropTile(target, drag) {
+  if (!target) return false;
+  if (target === $("rack-shelf")) return true;
+  const index = Number(target.dataset.index);
+  return !state.board[index] && !placements.some(tile => tile.index === index && tile.rackIndex !== drag.rackIndex);
+}
+
+function showTileDropTarget(target, drag) {
+  const onBoard = target && target !== $("rack-shelf");
+  const allowed = canDropTile(target, drag);
+  drag.ghost.classList.toggle("over-board", Boolean(onBoard));
+  drag.ghost.classList.toggle("invalid-drop-target", Boolean(onBoard && !allowed));
+  if (onBoard) {
+    const bounds = target.getBoundingClientRect();
+    drag.ghost.style.left = `${bounds.left}px`;
+    drag.ghost.style.top = `${bounds.top}px`;
+    drag.ghost.style.width = `${bounds.width}px`;
+    drag.ghost.style.height = `${bounds.height}px`;
+    drag.ghost.style.fontSize = `${Math.max(8, Math.min(24, bounds.width * 0.7))}px`;
+  } else {
+    drag.ghost.style.width = `${drag.width}px`;
+    drag.ghost.style.height = `${drag.height}px`;
+    drag.ghost.style.fontSize = "";
+  }
+  document.querySelectorAll(".tile-drop-target").forEach(element => element.classList.remove("tile-drop-target"));
+  if (allowed) target.classList.add("tile-drop-target");
 }
 
 document.addEventListener("pointerdown", event => {
@@ -515,25 +548,28 @@ document.addEventListener("pointermove", event => {
     drag.ghost.setAttribute("aria-hidden", "true");
     drag.ghost.setAttribute("aria-pressed", "false");
     drag.ghost.tabIndex = -1;
-    drag.ghost.style.width = `${Math.max(48, bounds.width)}px`;
-    drag.ghost.style.height = `${Math.max(48, bounds.height)}px`;
+    drag.width = Math.max(48, bounds.width);
+    drag.height = Math.max(48, bounds.height);
+    drag.ghost.style.width = `${drag.width}px`;
+    drag.ghost.style.height = `${drag.height}px`;
     document.body.append(drag.ghost);
     drag.source.classList.add("drag-origin");
   }
   const point = positionTileDrag(event, drag);
-  document.querySelectorAll(".tile-drop-target").forEach(target => target.classList.remove("tile-drop-target"));
-  tileDropTarget(point.x, point.y, drag)?.classList.add("tile-drop-target");
+  drag.target = tileDropTarget(point.x, point.y);
+  showTileDropTarget(drag.target, drag);
 }, { passive: false });
 
 document.addEventListener("pointerup", event => {
   const drag = tileDrag;
   if (!drag || event.pointerId !== drag.pointerId) return;
-  const point = drag.active ? positionTileDrag(event, drag) : null;
-  const target = point ? tileDropTarget(point.x, point.y, drag) : null;
+  // Keep the last visible target even if the pointer shifts as it lifts.
+  const target = drag.active ? drag.target : null;
+  const allowed = canDropTile(target, drag);
   cancelTileDrag();
   if (!drag.active) return;
   event.preventDefault();
-  if (!target) {
+  if (!allowed) {
     announce("That spot isn’t available. Drop on an empty square, or return an unplayed letter to the shelf.", true);
   } else if (target === $("rack-shelf")) {
     if (drag.originIndex === null) {

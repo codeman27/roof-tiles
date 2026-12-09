@@ -140,6 +140,9 @@ main:focus, h1:focus { outline: none; }
 .rack-shelf .rack { position: relative; z-index: 1; }
 .drag-origin { opacity: .3; }
 .tile-drag-ghost { position: fixed; z-index: 100; margin: 0; pointer-events: none; transform: rotate(-5deg); }
+.tile-drag-ghost.over-board { min-width: 0; min-height: 0; max-width: none; padding: 0; border-radius: 3px; transform: none; outline: 2px solid var(--green); outline-offset: 0; }
+.tile-drag-ghost.over-board.invalid-drop-target { outline-color: #9d4b3b; }
+.tile-drag-ghost.over-board small { display: none; }
 .board-cell.tile-drop-target { box-shadow: inset 0 0 0 2px var(--green); background: #dce8d1; }
 .rack-shelf.tile-drop-target { background: #e7eddf; outline: 2px dashed var(--green); outline-offset: 2px; }
 .selection-status { font-size: 14px; min-height: 45px; margin: 4px 0 10px; }
@@ -321,6 +324,7 @@ body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-dire
 .playing-board .rack { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 68px; gap: 5px; padding: 8px 0 12px; }
 .playing-board .rack-tile, .rack-space { min-width: 0; width: 100%; max-width: none; min-height: 48px; }
 .playing-board .rack-tile { font-size: 28px; }
+.playing-board .tile-drag-ghost.over-board { min-height: 0; }
 .playing-board .selection-status.notice { min-height: 0; margin: 4px 0; font-size: 14px; color: #8b332c; }
 .playing-board .turn-actions .btn { min-height: 48px; padding: 8px 12px; }
 .playing-board #game-result { flex: none; margin-bottom: 8px; padding: 10px; font-size: 16px; }
