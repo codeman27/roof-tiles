@@ -328,11 +328,11 @@ body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-dire
 .playing-board .board-cell.letter { font-size: clamp(8px, min(4cqw, 4cqh), 24px); }
 .playing-board .board-viewport.zoomed { display: flex; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .playing-board .board-viewport.zoomed::-webkit-scrollbar { display: none; }
-.playing-board .zoomed .board { flex: none; margin: auto; width: calc(min(100cqw - 16px, 100cqh - 16px) * 1.15); }
+.playing-board .zoomed .board { flex: none; margin: auto; width: calc(min(100cqw - 16px, 100cqh - 16px) * 1.3); }
 .playing-board .zoomed .board-cell:not(.draft) { cursor: grab; }
 .playing-board .panning .board-cell:not(.draft) { cursor: grabbing; }
-.playing-board .zoomed .board-cell { font-size: clamp(4.6px, min(2.3cqw, 2.3cqh), 11.5px); }
-.playing-board .zoomed .board-cell.letter { font-size: clamp(9.2px, min(4.6cqw, 4.6cqh), 27.6px); }
+.playing-board .zoomed .board-cell { font-size: clamp(5.2px, min(2.6cqw, 2.6cqh), 13px); }
+.playing-board .zoomed .board-cell.letter { font-size: clamp(10.4px, min(5.2cqw, 5.2cqh), 31.2px); }
 .playing-board .board-cell small { display: none; }
 .playing-board .rack-section { width: 100%; max-width: 560px; margin: 0 auto; padding: 0; }
 .playing-board .rack-heading h2 { font-size: 16px; }
