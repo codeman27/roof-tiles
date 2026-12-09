@@ -11,6 +11,7 @@ resizeApp();
 window.addEventListener("resize", resizeApp);
 window.addEventListener("pageshow", resizeApp);
 window.visualViewport?.addEventListener("resize", resizeApp);
+document.addEventListener("gesturestart", event => event.preventDefault(), { passive: false });
 
 const SAVE_KEY = "wordwell-local-v1";
 let state = null;

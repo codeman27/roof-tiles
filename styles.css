@@ -2,6 +2,7 @@
   color-scheme: light;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  touch-action: pan-x pan-y;
   --paper: #f7f5ef;
   --surface: #fffefa;
   --ink: #263d33;

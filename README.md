@@ -45,7 +45,9 @@ The app follows the visible viewport on launch, refresh, and resize. Home-screen
 decoration adapts to the space left after the header, install reminder, and
 version footer. In short landscape viewports, the board sits beside the scores
 and rack to make better use of the available space. Browser text autosizing is
-normalized without disabling zoom.
+normalized, and page zoom gestures are disabled where supported; the board's
+automatic zoom and panning remain available. Browser or device accessibility
+settings may override page zoom restrictions.
 In standalone mode, overscroll gestures are disabled where supported to avoid
 accidental refresh and browser navigation while playing. System-level edge
 gestures may still be handled by the device.
