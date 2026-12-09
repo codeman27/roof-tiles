@@ -43,6 +43,7 @@ test("first word covers the center, scores double, and commits without mutation"
   assert.deepEqual(evaluateMove(state, opening, dictionary), { valid: true, error: "", score: 10, words: ["CAT"] });
   const next = playMove(state, opening, dictionary);
   assert.equal(next.players[0].score, 10);
+  assert.deepEqual(next.players[0].lastPlay, { words: ["CAT"], score: 10 });
   assert.deepEqual(next.board[112], tile("A"));
   assert.equal(next.players[0].rack.length, 7);
   assert.equal(next.bag.length, state.bag.length - 3);
@@ -102,6 +103,8 @@ test("existing premiums are not reused; multiple word scores are added independe
   assert.equal(result.valid, true);
   // CAT across center (10), AT vertically at column 9 (2).
   assert.equal(result.score, 12);
+  assert.deepEqual(playMove(crossed, [placement(112, 0, "A"), placement(113, 1, "T")], new Set(["CAT", "AT"])).players[0].lastPlay,
+    { words: result.words, score: 12 });
 });
 
 test("blank letters score zero now and on subsequent turns", () => {
@@ -143,6 +146,7 @@ test("empty bag alone does not end play; rack-out transfers remaining points", (
   const ended = playMove(last, opening, dictionary);
   assert.equal(ended.over, true);
   assert.equal(ended.players[0].score, 20);
+  assert.deepEqual(ended.players[0].lastPlay, { words: ["CAT"], score: 10 });
   assert.equal(ended.players[1].score, -10);
   assert.equal(last.players[1].score, 0);
 });
@@ -207,6 +211,34 @@ test("real inventory and assigned blanks survive validation after play and excha
   assert.equal(isValidState(state), true);
   state = exchangeTiles(state, [0, 1]);
   assert.equal(isValidState(state), true);
+});
+
+test("last plays belong to each player and survive passes, exchanges and reloads", () => {
+  let state = playMove(fixture(), opening, dictionary);
+  state.players[1].rack = ["S"];
+  state = playMove(state, [placement(114, 0, "S")], dictionary);
+  const expected = [{ words: ["CAT"], score: 10 }, { words: ["CATS"], score: 6 }];
+  assert.deepEqual(state.players.map(player => player.lastPlay), expected);
+  state = passTurn(state);
+  state = exchangeTiles(state, [0], () => .5);
+  assert.deepEqual(JSON.parse(JSON.stringify(state)).players.map(player => player.lastPlay), expected);
+  const blanks = playMove(fixture("??"), [placement(112, 0, "A"), placement(113, 1, "A")], dictionary);
+  assert.deepEqual(blanks.players[0].lastPlay, { words: ["AA"], score: 0 });
+});
+
+test("save validation accepts legacy last-play absence and rejects damaged play records", () => {
+  const state = createGame();
+  assert.equal(isValidState(state), true);
+  state.players[0].lastPlay = { words: ["CAT", "AT"], score: 12 };
+  assert.equal(isValidState(JSON.parse(JSON.stringify(state))), true);
+  for (const lastPlay of [
+    null, {}, { words: [], score: 0 }, { words: ["A"], score: 1 },
+    { words: ["cat"], score: 5 }, { words: ["CAT"], score: -1 },
+    { words: ["CAT"], score: 1.5 }, { words: Array(9).fill("AT"), score: 18 }
+  ]) {
+    state.players[0].lastPlay = lastPlay;
+    assert.equal(isValidState(state), false);
+  }
 });
 
 test("11 by 11 games score openings and crossings using the smaller board", () => {

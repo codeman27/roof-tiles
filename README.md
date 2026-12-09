@@ -4,6 +4,10 @@ A calm, mobile-first word game with classic scoring, strict offline English
 word checking, private two-player pass-and-play, touch/mouse tile dragging,
 local saves, and installable PWA support. New games use an 11-by-11 board with
 a symmetric bonus layout. Rack letters keep seven fixed slots as you play.
+Each player card quietly shows that player's last completed word or words and
+the points earned for that move, separate from their running total. This
+survives passes, exchanges, and reloads. Older saves start tracking on the next
+word played; a dash means no recorded play yet.
 On touchscreens, the highlighted drop target follows the center of the floating
 tile above your finger, including when returning a letter to the shelf.
 Unplayed board tiles turn green for a valid move with a circular total-score

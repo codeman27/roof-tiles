@@ -187,6 +187,7 @@ export function playMove(state, placements, dictionary) {
   player.rack = player.rack.filter((_, index) => !used.has(index));
   player.rack.push(...next.bag.splice(-Math.min(7 - player.rack.length, next.bag.length)));
   player.score += result.score;
+  player.lastPlay = { words: result.words, score: result.score };
   next.board = result.board;
   next.scorelessTurns = result.score > 0 ? 0 : state.scorelessTurns + 1;
   next.lastMove = `${player.name} played ${result.words.join(" + ")} for ${result.score} points.`;
@@ -238,6 +239,12 @@ export function isValidState(state) {
     if (!player || typeof player.name !== "string" || !player.name.trim() || player.name.length > 24) return false;
     if (!Number.isSafeInteger(player.score) || !Array.isArray(player.rack) || player.rack.length > 7) return false;
     if (!player.rack.every(isTile)) return false;
+    if (player.lastPlay !== undefined) {
+      const last = player.lastPlay;
+      if (!last || !Array.isArray(last.words) || last.words.length < 1 || last.words.length > 8
+        || !last.words.every(word => typeof word === "string" && /^[A-Z]{2,15}$/.test(word))
+        || !Number.isSafeInteger(last.score) || last.score < 0) return false;
+    }
     for (const tile of player.rack) counts[tile]++;
   }
   if (state.bag.length > 100 || !state.bag.every(isTile)) return false;

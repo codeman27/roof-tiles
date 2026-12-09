@@ -258,7 +258,19 @@ function render() {
     label.append(turn);
     const score = document.createElement("strong");
     score.textContent = player.score;
-    card.append(label, score);
+    const last = document.createElement("small");
+    last.className = "player-last-play";
+    const words = document.createElement("span");
+    words.textContent = player.lastPlay ? `Last: ${player.lastPlay.words.join(" + ")}` : "Last: —";
+    last.append(words);
+    if (player.lastPlay) {
+      const points = document.createElement("span");
+      points.textContent = `+${player.lastPlay.score} pts`;
+      last.append(points);
+      last.title = `Last play: ${player.lastPlay.words.join(" + ")} for ${player.lastPlay.score} points.`;
+      last.setAttribute("aria-label", last.title);
+    }
+    card.append(label, score, last);
     $("player-scores").append(card);
   });
   $("last-move").textContent = state.lastMove;
