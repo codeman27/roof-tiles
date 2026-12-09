@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState, getBoardSize, getPremiums } from "./engine.mjs";
+import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, getBoardSize, getPremiums } from "./engine.mjs";
 
 const dictionary = new Set(["CAT", "CATS", "AT", "AS", "TO", "CAR", "ART", "RAT", "CART", "RAIN", "READ", "RATE", "RETAINS", "DOG", "ZA", "AA"]);
 const tile = (letter, blank = false) => ({ letter, blank });
@@ -198,6 +198,59 @@ test("exchange draws before returning tiles, conserves inventory, and can end pl
   assert.throws(() => exchangeTiles(state, [0]));
 });
 
+test("fresh tiles shuffle the whole rack into the bag without ending the turn", () => {
+  const state = createGame(["Sam", "Rose"], () => .5);
+  const before = structuredClone(state);
+  const expectedPool = [...state.bag, ...state.players[0].rack].sort();
+  const next = redrawTiles(state, () => .5);
+  assert.deepEqual(state, before);
+  assert.notDeepEqual(next.players[0].rack, state.players[0].rack);
+  assert.deepEqual([...next.bag, ...next.players[0].rack].sort(), expectedPool);
+  assert.equal(next.players[0].rack.length, 7);
+  assert.deepEqual(next.players[1], state.players[1]);
+  assert.equal(next.currentPlayer, state.currentPlayer);
+  assert.equal(next.turn, state.turn);
+  assert.equal(next.scorelessTurns, state.scorelessTurns);
+  assert.equal(next.lastMove, state.lastMove);
+  assert.equal(isValidState(JSON.parse(JSON.stringify(next))), true);
+  assert.throws(() => redrawTiles(next), /already been used/);
+  assert.equal(passTurn(next).freshTilesUsed, false);
+  assert.equal(exchangeTiles(next, [0], () => .5).freshTilesUsed, false);
+  assert.throws(() => redrawTiles(state, () => 1), /Random values/);
+});
+
+test("fresh tiles can reuse the rack with a small bag, but require seven available", () => {
+  const state = createGame();
+  const pool = [...state.bag, ...state.players[0].rack];
+  state.players[0].rack = pool.splice(0, 7);
+  state.bag = [];
+  for (const [index, letter] of pool.entries()) state.board[index] = tile(letter === "?" ? "A" : letter, letter === "?");
+  assert.equal(isValidState(state), true);
+  const next = redrawTiles(state, () => .5);
+  assert.equal(next.bag.length, 0);
+  assert.deepEqual([...next.players[0].rack].sort(), [...state.players[0].rack].sort());
+  assert.equal(isValidState(next), true);
+  const partialRack = structuredClone(state);
+  partialRack.bag.push(partialRack.players[0].rack.pop());
+  const refilled = redrawTiles(partialRack, () => .5);
+  assert.equal(refilled.players[0].rack.length, 7);
+  assert.equal(refilled.bag.length, 0);
+  assert.equal(isValidState(refilled), true);
+  const removed = state.players[0].rack.pop();
+  state.board[pool.length] = tile(removed === "?" ? "A" : removed, removed === "?");
+  assert.equal(isValidState(state), true);
+  assert.throws(() => redrawTiles(state), /At least seven tiles/);
+  state.over = true;
+  assert.throws(() => redrawTiles(state), /already ended/);
+});
+
+test("a completed word resets the fresh-tiles allowance for the next turn", () => {
+  const state = fixture();
+  state.freshTilesUsed = true;
+  const next = playMove(state, opening, dictionary);
+  assert.equal(next.freshTilesUsed, false);
+});
+
 test("real inventory and assigned blanks survive validation after play and exchange", () => {
   let state = createGame();
   state.board = Array(225).fill(null);
@@ -243,6 +296,9 @@ test("save validation accepts legacy last-play absence and rejects damaged play 
     state.players[0].lastPlay = lastPlay;
     assert.equal(isValidState(state), false);
   }
+  delete state.players[0].lastPlay;
+  state.freshTilesUsed = "yes";
+  assert.equal(isValidState(state), false);
 });
 
 test("11 by 11 games score openings and crossings using the smaller board", () => {

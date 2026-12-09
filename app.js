@@ -1,4 +1,4 @@
-import { BOARD_SIZE, POINTS, getBoardSize, getPremiums, createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState } from "./engine.mjs";
+import { BOARD_SIZE, POINTS, getBoardSize, getPremiums, createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState } from "./engine.mjs";
 
 const $ = id => document.getElementById(id);
 function resizeApp() {
@@ -34,6 +34,7 @@ const RULES = [
   ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
   ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Use all seven letters for 50 extra points. Blanks keep their chosen letter and always score zero."],
   ["Pass or exchange", "Open Menu to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then use the Exchange button to confirm."],
+  ["Fresh tiles", "Once per turn, choose Fresh tiles in the Menu to return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
   ["Keep your letters private", "Completed turns are saved in this browser; unplayed tiles are not. Going home or switching apps hides letters and recalls unplayed tiles. Pass-screen privacy hides letters from casual view, not from someone inspecting the browser’s saved data."],
   ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. This includes ZEN and more word-game vocabulary, but is not an official Scrabble list. Some accepted words may differ. Names and one-letter words are not supported."]
@@ -221,6 +222,7 @@ function render() {
   updateMenu();
   $("pass-turn").disabled = needsHandoff || state?.over || exchanging || drawingTiles();
   $("swap-tiles").disabled = needsHandoff || state?.over || drawingTiles();
+  updateFreshTilesControl();
   $("rack").replaceChildren();
   $("board").replaceChildren();
   $("game-result").hidden = !state?.over;
@@ -363,7 +365,19 @@ function renderRack() {
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
   $("pass-turn").disabled = exchanging || drawing;
   $("swap-tiles").disabled = drawing;
+  updateFreshTilesControl();
   updatePreview();
+}
+
+function updateFreshTilesControl() {
+  const used = Boolean(state?.freshTilesUsed);
+  const tooFew = state && state.bag.length + state.players[state.currentPlayer].rack.length < 7;
+  $("fresh-tiles").disabled = !state || locked || state.over || drawingTiles() || exchanging || used || tooFew;
+  $("fresh-tiles-help").textContent = drawingTiles() ? "Wait for your letters to finish drawing."
+    : exchanging ? "Cancel the exchange first."
+      : used ? "Already used this turn."
+        : tooFew ? "At least seven tiles must be available in your rack and the bag."
+          : "Once per turn. Your turn continues.";
 }
 
 function drawingTiles() {
@@ -712,6 +726,19 @@ function exchangeAction() {
   }
 }
 $("swap-tiles").addEventListener("click", exchangeAction);
+$("fresh-tiles").addEventListener("click", () => {
+  $("game-menu-dialog").close();
+  askConfirmation("Draw fresh tiles?", "All your letters, including any on the board, return to the bag before you draw seven. Some may come back. Your turn continues.", "Draw fresh tiles", () => {
+    const next = redrawTiles(state);
+    clearDraft();
+    state = next;
+    pendingDraws[state.currentPlayer] = 7;
+    save();
+    render();
+    startTileDraw();
+    if (!drawingTiles()) announce("Your fresh letters are ready.");
+  });
+});
 $("reveal-rack").addEventListener("click", () => {
   if (!state) return openNewGame();
   locked = false;

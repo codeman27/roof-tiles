@@ -23,6 +23,10 @@ counter decreasing for each tile. Draw progress is saved, so hiding the app or
 reloading cannot draw twice. Reduced-motion mode reveals new letters instantly.
 The engine reserves replacement letters when a turn is committed; pending
 letters are included in the displayed bag count until revealed.
+Once per turn, Menu → Fresh tiles returns the entire rack to the bag, shuffles,
+and draws seven without ending the turn. Returned letters can reappear; at
+least seven tiles must be available between the rack and bag. The action and
+draw progress are saved, including across reloads.
 Existing 11-by-11 games retain their board, bonuses, and progress so they can
 be finished; starting a new game replaces the save after confirmation.
 Friends are currently a preview;

@@ -174,7 +174,7 @@ function nextTurn(state) {
   return {
     ...state,
     players: state.players.map(player => ({ ...player, rack: [...player.rack] })),
-    bag: [...state.bag], currentPlayer: 1 - state.currentPlayer, turn: state.turn + 1
+    bag: [...state.bag], currentPlayer: 1 - state.currentPlayer, turn: state.turn + 1, freshTilesUsed: false
   };
 }
 
@@ -202,6 +202,17 @@ export function passTurn(state) {
   return finishTurn(next, state.currentPlayer);
 }
 
+export function redrawTiles(state, random = Math.random) {
+  if (!state || state.over) throw new Error("This game has already ended.");
+  if (state.freshTilesUsed) throw new Error("Fresh tiles have already been used this turn.");
+  const rack = state.players[state.currentPlayer].rack;
+  if (state.bag.length + rack.length < 7) throw new Error("At least seven tiles must be available to draw fresh tiles.");
+  const bag = shuffle([...state.bag, ...rack], random);
+  const players = state.players.map(player => ({ ...player, rack: [...player.rack] }));
+  players[state.currentPlayer].rack = bag.splice(-7);
+  return { ...state, players, bag, freshTilesUsed: true };
+}
+
 export function exchangeTiles(state, rackIndices, random = Math.random) {
   if (!state || state.over) throw new Error("This game has already ended.");
   if (state.bag.length < 7) throw new Error("At least seven letters must remain in the bag to exchange.");
@@ -227,6 +238,7 @@ export function isValidState(state) {
   if (!Array.isArray(state.players) || state.players.length !== 2 || !Array.isArray(state.bag)) return false;
   if (state.currentPlayer !== 0 && state.currentPlayer !== 1) return false;
   if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;
+  if (state.freshTilesUsed !== undefined && typeof state.freshTilesUsed !== "boolean") return false;
   if (!Number.isInteger(state.scorelessTurns) || state.scorelessTurns < 0 || state.scorelessTurns > 6) return false;
   if (typeof state.lastMove !== "string" || state.lastMove.length > 1000) return false;
   const counts = Object.fromEntries(Object.keys(COUNTS).map(letter => [letter, 0]));
