@@ -99,6 +99,11 @@ main:focus, h1:focus { outline: none; }
 .player-last-play > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-last-play > span:last-child { flex-shrink: 0; }
 .player-last-play > span:only-child { flex-shrink: 1; }
+.action-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.action-shortcut { min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--green); font: 650 14px/1.1 "Segoe UI", system-ui, sans-serif; }
+.action-shortcut svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.action-shortcut[aria-disabled="true"] { opacity: .6; }
+.action-shortcut:focus-visible { outline: 3px solid #955221; outline-offset: 2px; }
 .board-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; padding: 10px 0; }
 .text-btn { background: transparent; border: 0; text-decoration: underline; text-underline-offset: 4px; min-height: 48px; padding: 8px; font-size: 14px; }
 .board-wrap { overflow: auto; padding: 7px; background: #d5decb; border: 1px solid #b9c5b2; border-radius: 10px; }
@@ -280,7 +285,6 @@ dialog .btn { margin-top: 14px; }
 .menu-heading .text-btn { font-size: 16px; min-width: 48px; }
 .menu-actions { display: grid; gap: 10px; }
 .menu-actions .btn { margin: 0; }
-.turn-menu .turn-help { margin: 0; align-self: center; color: var(--muted); font-size: 13px; line-height: 1.3; }
 body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-direction: column; }
 .playing-board .site-header { width: 100%; max-width: 780px; flex: none; padding: 8px 12px; }
 .playing-board .brand { font-size: 26px; }
@@ -300,7 +304,11 @@ body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-dire
 .playing-board .load-status { margin: 0 0 4px; }
 .playing-board #game-content { flex: 1; min-height: 0; }
 .playing-board .game-layout { display: block; height: 100%; }
-.playing-board .game-surface { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; }
+.playing-board .game-surface { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; }
+.playing-board .player-scores { grid-row: 1; }
+.playing-board .action-shortcuts { grid-row: 2; }
+.playing-board .board-wrap { grid-row: 3; }
+.playing-board .rack-section { grid-row: 4; }
 .playing-board .player-score { padding: 6px 10px; row-gap: 2px; font-size: 15px; line-height: 1.3; }
 .playing-board .player-score strong { font-size: 23px; }
 .playing-board .board-wrap { width: 100%; height: 100%; max-height: none; padding: 0; border: 0; border-radius: 0; background: none; overflow: visible; display: grid; place-items: center; container-type: size; }
@@ -317,10 +325,24 @@ body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-dire
 .playing-board .turn-actions .btn { min-height: 48px; padding: 8px 12px; }
 .playing-board #game-result { flex: none; margin-bottom: 8px; padding: 10px; font-size: 16px; }
 @media (min-width: 600px) and (max-height: 500px) {
-  .playing-board .game-surface { grid-template-columns: minmax(0, 1fr) minmax(250px, 42%); grid-template-rows: auto minmax(0, 1fr); column-gap: 12px; }
-  .playing-board .board-wrap { grid-column: 1; grid-row: 1 / 3; }
+  .playing-board .game-surface { grid-template-columns: minmax(0, 1fr) minmax(250px, 42%); grid-template-rows: auto auto minmax(0, 1fr); column-gap: 12px; }
+  .playing-board .board-wrap { grid-column: 1; grid-row: 1 / 4; }
   .playing-board .player-scores { grid-column: 2; grid-row: 1; }
-  .playing-board .rack-section { grid-column: 2; grid-row: 2; align-self: center; }
+  .playing-board .action-shortcuts { grid-column: 2; grid-row: 2; }
+  .playing-board .rack-section { grid-column: 2; grid-row: 3; align-self: center; }
+}
+@media (max-height: 700px) and (max-width: 599px), (min-width: 600px) and (max-height: 500px) {
+  .playing-board .site-header { padding-block: 4px; }
+  .playing-board main { padding-bottom: 4px; }
+  .playing-board .game-surface { row-gap: 4px; }
+  .playing-board .rack-section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(170px, 1.4fr); align-items: center; column-gap: 6px; }
+  .playing-board .rack-heading { grid-column: 1; grid-row: 1; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .playing-board .rack-heading h2 { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .playing-board .turn-actions { grid-column: 2; grid-row: 1; gap: 5px; }
+  .playing-board .turn-actions .btn { font-size: 13px; }
+  .playing-board .rack-shelf { grid-column: 1 / -1; grid-row: 2; }
+  .playing-board .rack { min-height: 58px; padding: 3px 0 7px; }
+  .playing-board .selection-status.notice { grid-column: 1 / -1; }
 }
 .sr-only, #move-preview, #screen-board > .page-heading,
 body:has(#app-error:not([hidden])) #screen-home > .page-heading {
@@ -378,7 +400,6 @@ dialog .btn { min-height: 48px; margin: 0; padding: 8px 10px; font-size: 15px; }
 .menu-heading h2 { min-width: 0; }
 .menu-heading .text-btn { flex: none; min-height: 44px; padding: 6px; }
 .menu-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.turn-menu { margin-bottom: 10px; }
 .player-fields, .dialog-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .dialog-actions { margin-top: 16px; }
 .player-fields > div { min-width: 0; }

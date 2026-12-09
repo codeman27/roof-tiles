@@ -33,8 +33,8 @@ const RULES = [
   ["Place your letters", "Tap a rack letter, then a board square, or drag it there. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile or use Recall letters to take it back. Your first word must cross the center star and have at least two letters."],
   ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
   ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Use all seven letters for 50 extra points. Blanks keep their chosen letter and always score zero."],
-  ["Pass or exchange", "Open Menu to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then use the Exchange button to confirm."],
-  ["Fresh tiles", "Once per turn, choose Fresh tiles in the Menu to return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
+  ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
+  ["Fresh tiles", "Once per turn, choose Fresh tiles above the board to return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
   ["Keep your letters private", "Completed turns are saved in this browser; unplayed tiles are not. Going home or switching apps hides letters and recalls unplayed tiles. Pass-screen privacy hides letters from casual view, not from someone inspecting the browser’s saved data."],
   ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. This includes ZEN and more word-game vocabulary, but is not an official Scrabble list. Some accepted words may differ. Names and one-letter words are not supported."]
@@ -116,7 +116,7 @@ function showScreen(name) {
 }
 
 function updateMenu() {
-  $("game-turn-menu").hidden = activeScreen !== "board" || !state || locked || state.over;
+  $("game-turn-actions").hidden = activeScreen !== "board" || !state || locked || state.over;
   $("game-details").disabled = !state;
   document.querySelector('[data-screen="board"]').disabled = !state;
 }
@@ -361,7 +361,6 @@ function renderRack() {
   }
   renderBagCount();
   $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[state.currentPlayer].name}’s letters`;
-  $("swap-tiles").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Exchange";
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
   $("pass-turn").disabled = exchanging || drawing;
   $("swap-tiles").disabled = drawing;
@@ -372,7 +371,8 @@ function renderRack() {
 function updateFreshTilesControl() {
   const used = Boolean(state?.freshTilesUsed);
   const tooFew = state && state.bag.length + state.players[state.currentPlayer].rack.length < 7;
-  $("fresh-tiles").disabled = !state || locked || state.over || drawingTiles() || exchanging || used || tooFew;
+  $("fresh-tiles").disabled = !state || locked || state.over || drawingTiles() || exchanging;
+  $("fresh-tiles").setAttribute("aria-disabled", String(used || Boolean(tooFew)));
   $("fresh-tiles-help").textContent = drawingTiles() ? "Wait for your letters to finish drawing."
     : exchanging ? "Cancel the exchange first."
       : used ? "Already used this turn."
@@ -684,10 +684,11 @@ $("play-word").addEventListener("click", () => {
     commit(playMove(state, placements, dictionary), drawnCount);
   });
 });
-function askConfirmation(heading, description, label, action) {
+function askConfirmation(heading, description, label, action, available = true) {
   $("confirm-heading").textContent = heading;
   $("confirm-description").textContent = description;
   $("confirm-action").textContent = label;
+  $("confirm-action").disabled = !available;
   confirmAction = action;
   $("confirm-dialog").showModal();
 }
@@ -701,24 +702,26 @@ $("confirm-action").addEventListener("click", () => {
     reportError(`That turn could not be completed: ${error.message}`);
   }
 });
-$("confirm-dialog").addEventListener("close", () => { confirmAction = null; });
+$("confirm-dialog").addEventListener("close", () => {
+  if (!$("confirm-dialog").open) confirmAction = null;
+});
 $("pass-turn").addEventListener("click", () => {
-  $("game-menu-dialog").close();
-  askConfirmation("Pass this turn?", "Any unplayed letters return to your rack. Your letters will be hidden for the next person.", "Pass turn", () => commit(passTurn(state)));
+  askConfirmation("Pass this turn?", "This ends your turn. Any unplayed letters return to your rack, and your letters will be hidden for the next person.", "Pass turn", () => commit(passTurn(state)));
 });
 function exchangeAction() {
-  $("game-menu-dialog").close();
   if (state.bag.length < 7) {
-    announce("You need at least seven letters in the bag to exchange.", true);
+    askConfirmation("Exchange unavailable", "You need at least seven letters in the bag to exchange.", "Choose letters", null, false);
     return;
   }
   if (!exchanging) {
-    clearDraft();
-    announce("");
-    exchanging = true;
-    renderBoard();
-    renderRack();
-    announce("Choose the letters you’d like to exchange.");
+    askConfirmation("Exchange letters?", "Choose letters from your rack to exchange. Unplayed letters return to your rack. The exchange ends your turn and needs at least seven tiles in the bag.", "Choose letters", () => {
+      clearDraft();
+      announce("");
+      exchanging = true;
+      renderBoard();
+      renderRack();
+      announce("Choose the letters you’d like to exchange.");
+    });
   } else if (!exchangeSelection.size) {
     announce("Select at least one letter to exchange, or cancel.", true);
   } else {
@@ -727,7 +730,10 @@ function exchangeAction() {
 }
 $("swap-tiles").addEventListener("click", exchangeAction);
 $("fresh-tiles").addEventListener("click", () => {
-  $("game-menu-dialog").close();
+  if (state.freshTilesUsed || state.bag.length + state.players[state.currentPlayer].rack.length < 7) {
+    askConfirmation("Fresh tiles unavailable", $("fresh-tiles-help").textContent, "Draw fresh tiles", null, false);
+    return;
+  }
   askConfirmation("Draw fresh tiles?", "All your letters, including any on the board, return to the bag before you draw seven. Some may come back. Your turn continues.", "Draw fresh tiles", () => {
     const next = redrawTiles(state);
     clearDraft();
