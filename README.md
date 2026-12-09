@@ -4,6 +4,12 @@ A calm, mobile-first word game with classic scoring, strict offline English
 word checking, private two-player pass-and-play, touch/mouse tile dragging,
 local saves, and installable PWA support. New games use an 11-by-11 board with
 a symmetric bonus layout. Rack letters keep seven fixed slots as you play.
+The tiles-left counter sits above the rack. Initial hands and replacement
+letters arrive one at a time when that player reveals their rack, with the
+counter decreasing for each tile. Draw progress is saved, so hiding the app or
+reloading cannot draw twice. Reduced-motion mode reveals new letters instantly.
+The engine reserves replacement letters when a turn is committed; pending
+letters are included in the displayed bag count until revealed.
 Empty legacy boards switch to the smaller board. Opening an in-progress
 15-by-15 save offers a new 11-by-11 game; the old save is only replaced
 after confirming the new game.

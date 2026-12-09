@@ -26,6 +26,9 @@ let confirmAction = null;
 let rulesPage = 0;
 let tileDrag = null;
 let suppressTileClick = false;
+let pendingDraws = [0, 0];
+let drawTimer = null;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const RULES = [
   ["Place your letters", "Tap a rack letter, then a board square, or drag it there. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile or use Recall letters to take it back. Your first word must cross the center star and have at least two letters."],
   ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
@@ -43,12 +46,21 @@ function reportError(message, source = "general") {
 }
 
 function readSave() {
+  pendingDraws = [0, 0];
   try {
     const saved = localStorage.getItem(SAVE_KEY);
     if (!saved) return null;
     const envelope = JSON.parse(saved);
     if (envelope.version !== 1 || !isValidState(envelope.state)) {
       throw new Error("The saved game has an unsupported or damaged format.");
+    }
+    if (envelope.pendingDraws !== undefined) {
+      if (!Array.isArray(envelope.pendingDraws) || envelope.pendingDraws.length !== 2
+        || !envelope.pendingDraws.every((count, index) => Number.isInteger(count)
+          && count >= 0 && count <= envelope.state.players[index].rack.length)) {
+        throw new Error("The saved tile draw has an unsupported or damaged format.");
+      }
+      pendingDraws = [...envelope.pendingDraws];
     }
     if (envelope.state.board.length === 225 && !envelope.state.board.some(Boolean)) {
       envelope.state.board = Array(BOARD_SIZE * BOARD_SIZE).fill(null);
@@ -62,7 +74,7 @@ function readSave() {
 
 function save() {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state, pendingDraws }));
     return true;
   } catch (error) {
     reportError(`This game could not be saved: ${error.message} You can keep playing, but reloading may lose progress.`);
@@ -79,6 +91,8 @@ function clearDraft() {
 }
 
 function hideLetters() {
+  clearTimeout(drawTimer);
+  drawTimer = null;
   locked = true;
   clearDraft();
   confirmAction = null;
@@ -145,6 +159,7 @@ $("new-game-form").addEventListener("submit", event => {
     return;
   }
   state = createGame(names);
+  pendingDraws = [7, 7];
   focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
   $("app-error").hidden = true;
   save();
@@ -216,8 +231,8 @@ function render() {
   $("game-content").hidden = needsHandoff;
   document.body.classList.toggle("playing-board", activeScreen === "board" && !needsHandoff);
   updateMenu();
-  $("pass-turn").disabled = needsHandoff || state?.over || exchanging;
-  $("swap-tiles").disabled = needsHandoff || state?.over;
+  $("pass-turn").disabled = needsHandoff || state?.over || exchanging || drawingTiles();
+  $("swap-tiles").disabled = needsHandoff || state?.over || drawingTiles();
   $("rack").replaceChildren();
   $("board").replaceChildren();
   $("game-result").hidden = !state?.over;
@@ -229,7 +244,7 @@ function render() {
   $("handoff-description").textContent = "Your letters stay hidden until you’re ready.";
   $("reveal-rack").textContent = "Show my letters";
   $("last-move").textContent = state.lastMove;
-  $("bag-count").textContent = `${state.bag.length} left in the bag`;
+  renderBagCount();
   if (needsHandoff) return;
   $("player-scores").replaceChildren();
   state.players.forEach((player, index) => {
@@ -301,9 +316,14 @@ function renderRack() {
   const rack = $("rack");
   rack.replaceChildren();
   const letters = state.players[state.currentPlayer].rack;
+  const drawing = drawingTiles();
+  $("rack").inert = drawing;
+  $("board").inert = drawing;
+  document.querySelector(".turn-actions").inert = drawing;
   for (let rackIndex = 0; rackIndex < 7; rackIndex++) {
     const letter = letters[rackIndex];
-    if (!letter || placements.some(tile => tile.rackIndex === rackIndex)) {
+    if (!letter || rackIndex >= letters.length - pendingDraws[state.currentPlayer]
+      || placements.some(tile => tile.rackIndex === rackIndex)) {
       const space = document.createElement("span");
       space.className = "rack-space";
       space.setAttribute("aria-hidden", "true");
@@ -336,12 +356,52 @@ function renderRack() {
     });
     rack.append(button);
   }
-  $("bag-count").textContent = `${state.bag.length} left in the bag`;
+  renderBagCount();
   $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[state.currentPlayer].name}’s letters`;
   $("swap-tiles").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Exchange";
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
-  $("pass-turn").disabled = exchanging;
+  $("pass-turn").disabled = exchanging || drawing;
+  $("swap-tiles").disabled = drawing;
   updatePreview();
+}
+
+function drawingTiles() {
+  return Boolean(state && !state.over && !locked && pendingDraws[state.currentPlayer]);
+}
+
+function renderBagCount() {
+  const count = state.bag.length + (state.over ? 0 : pendingDraws[0] + pendingDraws[1]);
+  const text = `${count} ${count === 1 ? "tile" : "tiles"} left`;
+  $("tiles-remaining").textContent = text;
+  $("bag-count").textContent = `${text} in the bag`;
+}
+
+function revealDrawnTile() {
+  drawTimer = null;
+  if (!drawingTiles()) return;
+  pendingDraws[state.currentPlayer]--;
+  save();
+  renderRack();
+  const rackIndex = state.players[state.currentPlayer].rack.length - pendingDraws[state.currentPlayer] - 1;
+  $("rack").querySelector(`[data-rack-index="${rackIndex}"]`)?.classList.add("tile-arriving");
+  if (drawingTiles()) {
+    drawTimer = setTimeout(revealDrawnTile, 450);
+  } else {
+    announce("Your letters are ready.");
+    $("rack").querySelector("button")?.focus({ preventScroll: true });
+  }
+}
+
+function startTileDraw() {
+  if (!drawingTiles()) return;
+  if (reducedMotion.matches) {
+    pendingDraws[state.currentPlayer] = 0;
+    save();
+    renderRack();
+    return;
+  }
+  announce("Drawing your letters…");
+  drawTimer = setTimeout(revealDrawnTile, 450);
 }
 
 function updatePreview() {
@@ -352,7 +412,7 @@ function updatePreview() {
         : "";
   $("move-preview").classList.toggle("valid", Boolean(result?.valid));
   $("play-word").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
-  $("play-word").disabled = exchanging ? !exchangeSelection.size : !dictionary || !placements.length;
+  $("play-word").disabled = drawingTiles() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
 }
 
 function announce(message, visible = false) {
@@ -559,8 +619,10 @@ $("board-clear").addEventListener("click", () => {
   renderRack();
   announce("");
 });
-function commit(nextState) {
+function commit(nextState, drawnCount = 0) {
+  pendingDraws[state.currentPlayer] = drawnCount;
   state = nextState;
+  if (state.over) pendingDraws = [0, 0];
   save();
   hideLetters();
   if (!state.over) $("handoff-heading").focus();
@@ -573,7 +635,10 @@ $("play-word").addEventListener("click", () => {
     announce(result.error, true);
     return;
   }
-  askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and hides your letters.`, "Play word", () => commit(playMove(state, placements, dictionary)));
+  askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and hides your letters.`, "Play word", () => {
+    const drawnCount = Math.min(7 - state.players[state.currentPlayer].rack.length + placements.length, state.bag.length);
+    commit(playMove(state, placements, dictionary), drawnCount);
+  });
 });
 function askConfirmation(heading, description, label, action) {
   $("confirm-heading").textContent = heading;
@@ -613,7 +678,7 @@ function exchangeAction() {
   } else if (!exchangeSelection.size) {
     announce("Select at least one letter to exchange, or cancel.", true);
   } else {
-    askConfirmation(`Exchange ${exchangeSelection.size} letters?`, "You’ll draw fresh letters. This uses your turn.", "Exchange letters", () => commit(exchangeTiles(state, [...exchangeSelection])));
+    askConfirmation(`Exchange ${exchangeSelection.size} letters?`, "You’ll draw fresh letters. This uses your turn.", "Exchange letters", () => commit(exchangeTiles(state, [...exchangeSelection]), exchangeSelection.size));
   }
 }
 $("swap-tiles").addEventListener("click", exchangeAction);
@@ -622,6 +687,7 @@ $("reveal-rack").addEventListener("click", () => {
   locked = false;
   render();
   announce("");
+  startTileDraw();
   $("rack").querySelector("button")?.focus({ preventScroll: true });
 });
 document.addEventListener("visibilitychange", () => {
