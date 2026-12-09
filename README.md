@@ -13,7 +13,7 @@ On touchscreens, the highlighted drop target follows the center of the floating
 tile above your finger, including when returning a letter to the shelf. On the
 board, the tile snaps to the square it will land on; a red outline marks an
 occupied square.
-After the first letter is placed, only the board zooms in by 30% around that
+After the first letter is placed, only the board zooms in by 50% around that
 area. Drag an empty part of the board to reach other squares. Recalling all
 unplayed letters or ending the turn restores the normal board size.
 Unplayed board tiles turn green for a valid move with a circular total-score
