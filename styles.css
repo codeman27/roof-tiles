@@ -13,6 +13,9 @@
   --peach: #f2dfd1;
   --radius: 22px;
 }
+@media (display-mode: standalone) {
+  html { overscroll-behavior: none; }
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Segoe UI", system-ui, sans-serif; font-size: 18px; line-height: 1.6; overflow-wrap: anywhere; }

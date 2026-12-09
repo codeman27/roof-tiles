@@ -43,6 +43,9 @@ decoration adapts to the space left after the header, install reminder, and
 version footer. In short landscape viewports, the board sits beside the scores
 and rack to make better use of the available space. Browser text autosizing is
 normalized without disabling zoom.
+In standalone mode, overscroll gestures are disabled where supported to avoid
+accidental refresh and browser navigation while playing. System-level edge
+gestures may still be handled by the device.
 
 ## Run and test
 
