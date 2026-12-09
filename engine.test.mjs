@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState, getBoardSize, getPremiums, PREMIUMS } from "./engine.mjs";
+import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, isValidState, getBoardSize, getPremiums } from "./engine.mjs";
 
 const dictionary = new Set(["CAT", "CATS", "AT", "AS", "TO", "CAR", "ART", "RAT", "CART", "RAIN", "READ", "RATE", "RETAINS", "DOG", "ZA", "AA"]);
 const tile = (letter, blank = false) => ({ letter, blank });
@@ -16,7 +16,11 @@ const opening = [placement(111, 0, "C"), placement(112, 1, "A"), placement(113, 
 
 test("initial state, inventory, and saved-state validation survive real moves", () => {
   let state = createGame();
+  assert.equal(getBoardSize(state), 15);
+  assert.equal(state.board.length, 225);
   assert.equal(state.bag.length, 86);
+  assert.deepEqual(state.players.map(player => player.rack.length), [7, 7]);
+  assert.equal(state.bag.length + state.players.reduce((total, player) => total + player.rack.length, 0), 100);
   assert.equal(isValidState(JSON.parse(JSON.stringify(state))), true);
   for (let i = 0; i < 6; i++) state = passTurn(state);
   assert.equal(state.over, true);
@@ -124,7 +128,7 @@ test("canonical corner triples, letter bonuses and seven-letter bonus", () => {
   assert.equal(result.score, 66);
 });
 
-test("legacy board saves retain their classic bonus layout", () => {
+test("15 by 15 boards use the classic bonus layout", () => {
   const premiums = getPremiums(fixture());
   assert.equal(premiums.filter(item => item.label === "3W").length, 8);
   assert.equal(premiums.filter(item => item.label === "2W").length, 17);
@@ -271,8 +275,9 @@ test("smaller board bounds, center, row edges, and seven-letter bonuses are enfo
   assert.equal(evaluateMove(bingo, [..."RETAINS"].map((letter, i) => placement(57 + i, i, letter)), dictionary).score, 68);
 });
 
-test("new-board inventory, blanks, saves, and symmetric bonuses stay valid", () => {
+test("existing 11 by 11 inventory, blanks, saves, and symmetric bonuses stay valid", () => {
   let state = createGame();
+  state.board = Array(121).fill(null);
   assert.equal(getBoardSize(state), 11);
   const pool = [...state.bag, ...state.players.flatMap(player => player.rack)];
   const take = word => [...word].map(letter => {
@@ -289,10 +294,11 @@ test("new-board inventory, blanks, saves, and symmetric bonuses stay valid", () 
   assert.equal(isValidState(JSON.parse(JSON.stringify(state))), true);
   state = exchangeTiles(state, [0, 1]);
   assert.equal(isValidState(state), true);
+  const premiums = getPremiums(state);
   for (let index = 0; index < 121; index++) {
     const row = Math.floor(index / 11);
     const column = index % 11;
-    assert.deepEqual(PREMIUMS[index], PREMIUMS[120 - index]);
-    assert.deepEqual(PREMIUMS[index], PREMIUMS[column * 11 + row]);
+    assert.deepEqual(premiums[index], premiums[120 - index]);
+    assert.deepEqual(premiums[index], premiums[column * 11 + row]);
   }
 });

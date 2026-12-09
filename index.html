@@ -48,7 +48,7 @@
       <div class="game-layout">
         <div class="game-surface">
           <div class="player-scores" id="player-scores"></div>
-          <div class="board-wrap" tabindex="0" role="region" aria-label="Game board" aria-describedby="board-instructions"><div id="board" class="board" role="group" aria-label="11 by 11 word game board"></div></div>
+          <div class="board-wrap" tabindex="0" role="region" aria-label="Game board" aria-describedby="board-instructions"><div id="board" class="board" role="group" aria-label="15 by 15 word game board"></div></div>
           <section class="rack-section" id="rack-section" aria-labelledby="rack-heading"><div class="rack-heading"><h2 id="rack-heading">Your letters</h2><span id="tiles-remaining" role="status" aria-live="polite" aria-atomic="true"></span></div><div class="rack-shelf" id="rack-shelf"><div id="rack" class="rack" role="group" aria-label="Your letter rack" aria-describedby="board-instructions"></div><svg class="letter-shelf" viewBox="0 0 560 16" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs><linearGradient id="shelf-front" x2="0" y2="1"><stop stop-color="#bda981"/><stop offset="1" stop-color="#9d8964"/></linearGradient></defs><path d="M7 1H553L559 8H1Z" fill="#e1d2b0"/><rect x="1" y="8" width="558" height="7" rx="3" fill="url(#shelf-front)"/><path d="M8 8H552" stroke="#f8edcf" stroke-linecap="round"/></svg></div><p id="board-status-text" class="selection-status" role="status"></p><p id="move-preview" class="move-preview" role="status"></p><div class="turn-actions"><button type="button" class="btn btn-primary" id="play-word">Play word</button><button type="button" class="btn btn-secondary" id="board-clear">Recall letters</button></div></section>
         </div>
       </div>
@@ -60,7 +60,7 @@
       <div class="friends-actions"><button type="button" class="btn btn-primary" data-open="invite-dialog">Find a friend <span aria-hidden="true">→</span></button><button type="button" class="btn btn-secondary" data-open="friends-dialog">Sample friends <span aria-hidden="true">→</span></button></div>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.3.8</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.3.9</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="text-btn" data-close="game-menu-dialog">Done</button></div>
     <div id="game-turn-menu" class="menu-actions turn-menu" hidden><button type="button" class="btn btn-secondary" id="pass-turn">Pass turn</button><button type="button" class="btn btn-secondary" id="swap-tiles">Exchange</button></div>

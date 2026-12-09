@@ -2,8 +2,9 @@
 
 A calm, mobile-first word game with classic scoring, strict offline English
 word checking, private two-player pass-and-play, touch/mouse tile dragging,
-local saves, and installable PWA support. New games use an 11-by-11 board with
-a symmetric bonus layout. Rack letters keep seven fixed slots as you play.
+local saves, and installable PWA support. New games use a 15-by-15 board with
+the classic bonus layout and a 100-tile set. Each player holds up to seven
+tiles; rack letters keep seven fixed slots as you play.
 Each player card quietly shows that player's last completed word or words and
 the points earned for that move, separate from their running total. This
 survives passes, exchanges, and reloads. Older saves start tracking on the next
@@ -22,15 +23,16 @@ counter decreasing for each tile. Draw progress is saved, so hiding the app or
 reloading cannot draw twice. Reduced-motion mode reveals new letters instantly.
 The engine reserves replacement letters when a turn is committed; pending
 letters are included in the displayed bag count until revealed.
-Empty legacy boards switch to the smaller board. Opening an in-progress
-15-by-15 save offers a new 11-by-11 game; the old save is only replaced
-after confirming the new game.
+Existing 11-by-11 games retain their board, bonuses, and progress so they can
+be finished; starting a new game replaces the save after confirmation.
 Friends are currently a preview;
 online multiplayer is not implemented.
 
 The app follows the visible viewport on launch, refresh, and resize. Home-screen
 decoration adapts to the space left after the header, install reminder, and
-version footer. Browser text autosizing is normalized without disabling zoom.
+version footer. In short landscape viewports, the board sits beside the scores
+and rack to make better use of the available space. Browser text autosizing is
+normalized without disabling zoom.
 
 ## Run and test
 

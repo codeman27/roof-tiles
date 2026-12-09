@@ -62,9 +62,6 @@ function readSave() {
       }
       pendingDraws = [...envelope.pendingDraws];
     }
-    if (envelope.state.board.length === 225 && !envelope.state.board.some(Boolean)) {
-      envelope.state.board = Array(BOARD_SIZE * BOARD_SIZE).fill(null);
-    }
     return envelope.state;
   } catch (error) {
     reportError(`Your saved game could not be opened: ${error.message} Start a new game to replace it.`);
@@ -103,10 +100,6 @@ function hideLetters() {
 }
 
 function showScreen(name) {
-  if (name === "board" && state && getBoardSize(state) !== BOARD_SIZE) {
-    openNewGame();
-    return;
-  }
   if (activeScreen === "board" && name !== "board") hideLetters();
   activeScreen = name;
   document.body.classList.toggle("board-screen", name === "board");
@@ -140,11 +133,7 @@ document.querySelector(".brand").addEventListener("click", event => {
 
 function openNewGame() {
   $("game-menu-dialog").close();
-  $("restart-warning").textContent = state
-    ? getBoardSize(state) !== BOARD_SIZE
-      ? "Your saved game uses the older 15×15 board. Start a new 11×11 game? Your saved game is only replaced when you choose Start game."
-      : "Replaces the game on this device."
-    : "Two players, one device.";
+  $("restart-warning").textContent = state ? "Replaces the game on this device." : "Two players, one device.";
   $("names-error").hidden = true;
   $("new-game-dialog").showModal();
 }
@@ -220,8 +209,7 @@ function renderHome() {
   } else {
     $("home-scores").textContent = "Ready when you are.";
   }
-  $("home-play").textContent = state && getBoardSize(state) !== BOARD_SIZE ? "Start an 11×11 game →"
-    : state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
+  $("home-play").textContent = state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
 }
 
 function render() {
@@ -725,7 +713,7 @@ function exchangeAction() {
 }
 $("swap-tiles").addEventListener("click", exchangeAction);
 $("reveal-rack").addEventListener("click", () => {
-  if (!state || getBoardSize(state) !== BOARD_SIZE) return openNewGame();
+  if (!state) return openNewGame();
   locked = false;
   render();
   announce("");
@@ -738,6 +726,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("storage", event => {
   if (event.key !== SAVE_KEY && event.key !== null) return;
   state = readSave();
+  if (state) focusedCell = Math.floor(state.board.length / 2);
   hideLetters();
   reportError("The saved game changed in another tab. This tab has refreshed it and hidden the letters. Use one tab at a time.");
 });

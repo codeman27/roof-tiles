@@ -8,8 +8,8 @@ const COUNTS = {
   L: 4, M: 2, N: 6, O: 8, P: 2, Q: 1, R: 6, S: 4, T: 6, U: 4, V: 2,
   W: 2, X: 1, Y: 2, Z: 1, "?": 2
 };
-export const BOARD_SIZE = 11;
-const LEGACY_PATTERN = [
+export const BOARD_SIZE = 15;
+const PATTERN = [
   "3W .. .. 2L .. .. .. 3W .. .. .. 2L .. .. 3W",
   ".. 2W .. .. .. 3L .. .. .. 3L .. .. .. 2W ..",
   ".. .. 2W .. .. .. 2L .. 2L .. .. .. 2W .. ..",
@@ -19,7 +19,7 @@ const LEGACY_PATTERN = [
   ".. .. 2L .. .. .. 2L .. 2L .. .. .. 2L .. ..",
   "3W .. .. 2L .. .. .. 2W .. .. .. 2L .. .. 3W"
 ];
-const PATTERN = [
+const COMPACT_PATTERN = [
   "3W .. .. 2L .. 3W .. 2L .. .. 3W",
   ".. 2W .. .. .. 3L .. .. .. 2W ..",
   ".. .. 2W .. .. 2L .. .. 2W .. ..",
@@ -39,9 +39,9 @@ function makePremiums(pattern, size) {
   }));
 }
 export const PREMIUMS = makePremiums(PATTERN, BOARD_SIZE);
-const LEGACY_PREMIUMS = makePremiums(LEGACY_PATTERN, 15);
-export const getBoardSize = state => state.board.length === 225 ? 15 : BOARD_SIZE;
-export const getPremiums = state => getBoardSize(state) === 15 ? LEGACY_PREMIUMS : PREMIUMS;
+const COMPACT_PREMIUMS = makePremiums(COMPACT_PATTERN, 11);
+export const getBoardSize = state => state.board.length === 121 ? 11 : BOARD_SIZE;
+export const getPremiums = state => getBoardSize(state) === 11 ? COMPACT_PREMIUMS : PREMIUMS;
 const isLetter = value => typeof value === "string" && /^[A-Z]$/.test(value);
 const isTile = value => isLetter(value) || value === "?";
 const rackValue = rack => rack.reduce((sum, tile) => sum + POINTS[tile], 0);
@@ -223,7 +223,7 @@ export function exchangeTiles(state, rackIndices, random = Math.random) {
 }
 
 export function isValidState(state) {
-  if (!state || typeof state !== "object" || !Array.isArray(state.board) || ![BOARD_SIZE * BOARD_SIZE, 225].includes(state.board.length)) return false;
+  if (!state || typeof state !== "object" || !Array.isArray(state.board) || ![121, BOARD_SIZE * BOARD_SIZE].includes(state.board.length)) return false;
   if (!Array.isArray(state.players) || state.players.length !== 2 || !Array.isArray(state.bag)) return false;
   if (state.currentPlayer !== 0 && state.currentPlayer !== 1) return false;
   if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;

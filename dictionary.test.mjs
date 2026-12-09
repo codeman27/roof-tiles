@@ -10,7 +10,7 @@ test("the bundled dictionary accepts newly supported and existing game words", (
   for (const word of ["ZEN", "EW", "SELFIE", "BITCOIN", "CAT", "QI", "ZA", "QAT", "QOPH", "ZAX", "ZO"]) {
     const state = createGame();
     state.players[0].rack = [...word];
-    const start = 60 - Math.floor(word.length / 2);
+    const start = Math.floor(state.board.length / 2) - Math.floor(word.length / 2);
     const placements = [...word].map((letter, rackIndex) => ({ index: start + rackIndex, rackIndex, letter }));
     assert.equal(evaluateMove(state, placements, dictionary).valid, true, word);
   }
