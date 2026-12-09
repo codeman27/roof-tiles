@@ -449,6 +449,18 @@ function cancelTileDrag() {
   if (drag.source.hasPointerCapture(drag.pointerId)) drag.source.releasePointerCapture(drag.pointerId);
 }
 
+function positionTileDrag(event, drag) {
+  const width = drag.ghost.offsetWidth;
+  const height = drag.ghost.offsetHeight;
+  const left = Math.max(4, Math.min(innerWidth - width - 4, event.clientX - width / 2));
+  const top = Math.max(4, Math.min(innerHeight - height - 4, event.clientY - (event.pointerType === "touch" ? height + 16 : height / 2)));
+  drag.ghost.style.left = `${left}px`;
+  drag.ghost.style.top = `${top}px`;
+  return event.pointerType === "touch"
+    ? { x: left + width / 2, y: top + height / 2 }
+    : { x: event.clientX, y: event.clientY };
+}
+
 function tileDropTarget(x, y, drag) {
   const target = document.elementFromPoint(x, y);
   if (target?.closest("#rack-shelf")) {
@@ -494,17 +506,16 @@ document.addEventListener("pointermove", event => {
     document.body.append(drag.ghost);
     drag.source.classList.add("drag-origin");
   }
-  const bounds = drag.ghost.getBoundingClientRect();
-  drag.ghost.style.left = `${Math.max(4, Math.min(innerWidth - bounds.width - 4, event.clientX - bounds.width / 2))}px`;
-  drag.ghost.style.top = `${Math.max(4, Math.min(innerHeight - bounds.height - 4, event.clientY - (event.pointerType === "touch" ? bounds.height + 16 : bounds.height / 2)))}px`;
+  const point = positionTileDrag(event, drag);
   document.querySelectorAll(".tile-drop-target").forEach(target => target.classList.remove("tile-drop-target"));
-  tileDropTarget(event.clientX, event.clientY, drag)?.classList.add("tile-drop-target");
+  tileDropTarget(point.x, point.y, drag)?.classList.add("tile-drop-target");
 }, { passive: false });
 
 document.addEventListener("pointerup", event => {
   const drag = tileDrag;
   if (!drag || event.pointerId !== drag.pointerId) return;
-  const target = drag.active ? tileDropTarget(event.clientX, event.clientY, drag) : null;
+  const point = drag.active ? positionTileDrag(event, drag) : null;
+  const target = point ? tileDropTarget(point.x, point.y, drag) : null;
   cancelTileDrag();
   if (!drag.active) return;
   event.preventDefault();
