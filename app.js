@@ -1,6 +1,7 @@
 import { BOARD_SIZE, FRESH_TILES_PER_GAME, POINTS, getBoardSize, getPremiums, getFreshTilesRemaining, createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState } from "./engine.mjs";
 
 const $ = id => document.getElementById(id);
+const boardViewport = document.querySelector(".board-viewport");
 function resizeApp() {
   const viewport = window.visualViewport;
   if (viewport && viewport.scale !== 1) return;
@@ -25,12 +26,14 @@ let blankTarget = null;
 let confirmAction = null;
 let rulesPage = 0;
 let tileDrag = null;
+let boardPan = null;
 let suppressTileClick = false;
+let suppressBoardClick = false;
 let pendingDraws = [0, 0];
 let drawTimer = null;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const RULES = [
-  ["Place your letters", "Tap a rack letter, then a board square, or drag it there. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile or use Recall letters to take it back. Your first word must cross the center star and have at least two letters."],
+  ["Place your letters", "Tap a rack letter, then a board square, or drag it there. The board zooms in after your first letter; drag an empty area to see the rest. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile or use Recall letters to take it back. Your first word must cross the center star and have at least two letters."],
   ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
   ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Use all seven letters for 50 extra points. Blanks keep their chosen letter and always score zero."],
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
@@ -82,7 +85,9 @@ function save() {
 
 function clearDraft() {
   cancelTileDrag();
+  cancelBoardPan();
   placements = [];
+  boardViewport.classList.remove("zoomed");
   selected = null;
   exchanging = false;
   exchangeSelection.clear();
@@ -312,6 +317,15 @@ function renderBoard() {
     }
     board.append(cell);
   }
+  const viewport = boardViewport;
+  const zoomIn = placements.length > 0 && !viewport.classList.contains("zoomed");
+  viewport.classList.toggle("zoomed", placements.length > 0);
+  if (zoomIn) {
+    const cell = board.children[placements[0].index].getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
+    viewport.scrollLeft += cell.left + cell.width / 2 - (bounds.left + bounds.width / 2);
+    viewport.scrollTop += cell.top + cell.height / 2 - (bounds.top + bounds.height / 2);
+  }
 }
 
 function renderRack() {
@@ -469,6 +483,14 @@ function cancelTileDrag() {
   if (drag.source.hasPointerCapture(drag.pointerId)) drag.source.releasePointerCapture(drag.pointerId);
 }
 
+function cancelBoardPan() {
+  const pan = boardPan;
+  boardPan = null;
+  const viewport = boardViewport;
+  viewport.classList.remove("panning");
+  if (pan && viewport.hasPointerCapture(pan.pointerId)) viewport.releasePointerCapture(pan.pointerId);
+}
+
 function positionTileDrag(event, drag) {
   const { width, height } = drag;
   const left = Math.max(4, Math.min(innerWidth - width - 4, event.clientX - width / 2));
@@ -529,6 +551,7 @@ function showTileDropTarget(target, drag) {
 document.addEventListener("pointerdown", event => {
   if (tileDrag) cancelTileDrag();
   suppressTileClick = false;
+  suppressBoardClick = false;
   const source = event.target.closest(".rack-tile, .board-cell.draft");
   if (!source || !event.isPrimary || event.button !== 0 || !state || locked || state.over || exchanging || document.querySelector("dialog[open]")) return;
   const originIndex = source.classList.contains("draft") ? Number(source.dataset.index) : null;
@@ -602,6 +625,38 @@ document.addEventListener("pointercancel", event => {
 document.addEventListener("lostpointercapture", event => {
   if (event.pointerId === tileDrag?.pointerId) cancelTileDrag();
 });
+boardViewport.addEventListener("pointerdown", event => {
+  if (!boardViewport.classList.contains("zoomed") || event.pointerType !== "mouse"
+    || !event.isPrimary || event.button !== 0 || event.target.closest(".board-cell.draft")) return;
+  boardPan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+    left: boardViewport.scrollLeft, top: boardViewport.scrollTop, active: false };
+});
+document.addEventListener("pointermove", event => {
+  const pan = boardPan;
+  if (!pan || event.pointerId !== pan.pointerId) return;
+  const dx = event.clientX - pan.x;
+  const dy = event.clientY - pan.y;
+  if (!pan.active && Math.hypot(dx, dy) < 8) return;
+  if (!pan.active) {
+    pan.active = true;
+    boardViewport.setPointerCapture(event.pointerId);
+    boardViewport.classList.add("panning");
+  }
+  event.preventDefault();
+  boardViewport.scrollLeft = pan.left - dx;
+  boardViewport.scrollTop = pan.top - dy;
+});
+document.addEventListener("pointerup", event => {
+  if (event.pointerId !== boardPan?.pointerId) return;
+  if (boardPan.active) suppressBoardClick = true;
+  cancelBoardPan();
+});
+document.addEventListener("pointercancel", event => {
+  if (event.pointerId === boardPan?.pointerId) cancelBoardPan();
+});
+boardViewport.addEventListener("lostpointercapture", event => {
+  if (event.pointerId === boardPan?.pointerId) cancelBoardPan();
+});
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && tileDrag) {
     event.preventDefault();
@@ -610,8 +665,9 @@ document.addEventListener("keydown", event => {
   }
 });
 document.addEventListener("click", event => {
-  if (!suppressTileClick || event.detail === 0) return;
+  if ((!suppressTileClick && !suppressBoardClick) || event.detail === 0) return;
   suppressTileClick = false;
+  suppressBoardClick = false;
   event.preventDefault();
   event.stopImmediatePropagation();
 }, true);

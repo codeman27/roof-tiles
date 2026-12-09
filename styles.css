@@ -322,9 +322,17 @@ body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-dire
 .playing-board .player-score { padding: 6px 10px; row-gap: 2px; font-size: 15px; line-height: 1.3; }
 .playing-board .player-score strong { font-size: 23px; }
 .playing-board .board-wrap { width: 100%; height: 100%; max-height: none; padding: 0; border: 0; border-radius: 0; background: none; overflow: visible; display: grid; place-items: center; container-type: size; }
+.playing-board .board-viewport { width: 100%; height: 100%; display: grid; place-items: center; }
 .playing-board .board { width: min(calc(100cqw - 16px), calc(100cqh - 16px)); aspect-ratio: 1; grid-template-rows: repeat(var(--board-size, 15), minmax(0, 1fr)); gap: 1px; border: 4px solid #d5decb; border-radius: 8px; padding: 2px; background: #d5decb; }
 .playing-board .board-cell { min-width: 0; min-height: 0; font-size: clamp(4px, min(2cqw, 2cqh), 10px); }
 .playing-board .board-cell.letter { font-size: clamp(8px, min(4cqw, 4cqh), 24px); }
+.playing-board .board-viewport.zoomed { display: flex; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.playing-board .board-viewport.zoomed::-webkit-scrollbar { display: none; }
+.playing-board .zoomed .board { flex: none; margin: auto; width: calc(min(100cqw - 16px, 100cqh - 16px) * 1.15); }
+.playing-board .zoomed .board-cell:not(.draft) { cursor: grab; }
+.playing-board .panning .board-cell:not(.draft) { cursor: grabbing; }
+.playing-board .zoomed .board-cell { font-size: clamp(4.6px, min(2.3cqw, 2.3cqh), 11.5px); }
+.playing-board .zoomed .board-cell.letter { font-size: clamp(9.2px, min(4.6cqw, 4.6cqh), 27.6px); }
 .playing-board .board-cell small { display: none; }
 .playing-board .rack-section { width: 100%; max-width: 560px; margin: 0 auto; padding: 0; }
 .playing-board .rack-heading h2 { font-size: 16px; }
