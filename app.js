@@ -36,7 +36,7 @@ const RULES = [
   ["Pass or exchange", "Open Menu to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then use the Exchange button to confirm."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
   ["Keep your letters private", "Completed turns are saved in this browser; unplayed tiles are not. Going home or switching apps hides letters and recalls unplayed tiles. Pass-screen privacy hides letters from casual view, not from someone inspecting the browser’s saved data."],
-  ["About the dictionary", "Words are checked on this device using a general English dictionary, not an official tournament list. Some tournament words may be missing. Names and one-letter words are not supported."]
+  ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. This includes ZEN and more word-game vocabulary, but is not an official Scrabble list. Some accepted words may differ. Names and one-letter words are not supported."]
 ];
 
 function reportError(message, source = "general") {

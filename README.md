@@ -28,17 +28,51 @@ No dependencies or package installation are needed. Use Node.js 24 for checks:
 python3 -m http.server 5173
 node --check app.js
 node --check sw.js
-node --test engine.test.mjs
-node --test sw.test.mjs
+node --test engine.test.mjs sw.test.mjs dictionary.test.mjs
 node deploy/build.mjs
 ```
 
 The production build copies only public app assets into `dist/`, stamps the
 footer with the version from `index.html` and the UTC build time, and generates
 a unique offline-cache name for each build. The displayed time is localized
-to the player's device and does not change on reload. The dictionary
-is a general English word list, not an official tournament dictionary; see
-[`data/word-list-license.txt`](data/word-list-license.txt) for its MIT license.
+to the player's device and does not change on reload.
+
+## Dictionary
+
+The offline dictionary combines **282,205** lowercase ASCII words of 2-15
+letters from three pinned, freely redistributable sources:
+
+- [word-list](https://github.com/sindresorhus/word-list/tree/60b5059f4782080b1b254ac6cca46bb5eb4902ea)
+  (MIT), preserving all previously playable entries.
+- [Wordnik's game word list](https://github.com/wordnik/wordlist/tree/46e6215d0f90356afe9c8ba4be347e7e98cb425c)
+  (MIT), the 2021-07-29 edition.
+- [ESDB/SCOWL](https://github.com/en-wl/wordlist/tree/92f7c7b7943e0f51d29a267cb5f402d5ed78f28b)
+  (permissive notices), size 85, American/British/Canadian, variant level 1.
+  Includes the UK Advanced Cryptics Dictionary, Copyright (c) J Ross
+  Beresford 1993-1999. All Rights Reserved.
+
+This adds **12,335** playable words, including ZEN, EW, SELFIE, and BITCOIN.
+It is **not** an official Scrabble dictionary or an exact tournament match:
+for example, ZENS is still absent. The broader list may accept words that a
+particular Scrabble edition does not. No definitions are bundled. These
+sources are unmoderated and may contain offensive or adult vocabulary.
+Names, abbreviations, punctuation, and accents are not converted into extra
+words. ESDB excludes abbreviation/nonword/special/wordpart POS categories
+and named categories; the final filter retains only already-lowercase words.
+
+See [`data/word-list-license.txt`](data/word-list-license.txt) for all source
+revisions and full redistribution notices, also available offline in How to
+play. To reproduce the merged assets using Python 3.12+ (network access
+required, no third-party packages):
+
+```sh
+python3 deploy/update-dictionary.py
+node --test engine.test.mjs sw.test.mjs dictionary.test.mjs
+```
+
+The importer verifies SHA-256 checksums, runs ESDB's own export tooling in a
+temporary directory, and sorts/deduplicates the result. Builds and games use
+the committed assets and never download third-party dictionaries at runtime.
 
 ## Install
 

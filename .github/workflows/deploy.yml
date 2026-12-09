@@ -25,7 +25,7 @@ jobs:
         run: |
           node --check app.js
           node --check sw.js
-          node --test engine.test.mjs sw.test.mjs
+          node --test engine.test.mjs sw.test.mjs dictionary.test.mjs
       - name: Build production assets
         run: node deploy/build.mjs
       - name: Set AWS credentials
