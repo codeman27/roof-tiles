@@ -103,6 +103,10 @@ main:focus, h1:focus { outline: none; }
 .action-shortcut { min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--green); font: 650 14px/1.1 "Segoe UI", system-ui, sans-serif; }
 .action-shortcut svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .action-shortcut[aria-disabled="true"] { opacity: .6; }
+.action-shortcut.exhausted { background: #e7e9e5; color: #58625a; border-color: #b7bdb5; opacity: 1; }
+#fresh-tiles { position: relative; }
+.fresh-count { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; min-width: 20px; height: 20px; border: 1px solid currentColor; border-radius: 50%; background: var(--surface); font-size: 13px; font-weight: 700; line-height: 1; }
+.exhausted .fresh-count { background: #e7e9e5; }
 .action-shortcut:focus-visible { outline: 3px solid #955221; outline-offset: 2px; }
 .board-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; padding: 10px 0; }
 .text-btn { background: transparent; border: 0; text-decoration: underline; text-underline-offset: 4px; min-height: 48px; padding: 8px; font-size: 14px; }

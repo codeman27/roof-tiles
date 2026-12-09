@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, getBoardSize, getPremiums } from "./engine.mjs";
+import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, getBoardSize, getPremiums, getFreshTilesRemaining } from "./engine.mjs";
 
 const dictionary = new Set(["CAT", "CATS", "AT", "AS", "TO", "CAR", "ART", "RAT", "CART", "RAIN", "READ", "RATE", "RETAINS", "DOG", "ZA", "AA"]);
 const tile = (letter, blank = false) => ({ letter, blank });
@@ -247,8 +247,48 @@ test("fresh tiles can reuse the rack with a small bag, but require seven availab
 test("a completed word resets the fresh-tiles allowance for the next turn", () => {
   const state = fixture();
   state.freshTilesUsed = true;
+  state.freshTilesRemaining = [2, 3];
   const next = playMove(state, opening, dictionary);
   assert.equal(next.freshTilesUsed, false);
+  assert.deepEqual(next.freshTilesRemaining, [2, 3]);
+});
+
+test("fresh-tiles uses are limited per player and persist across turns and saves", () => {
+  let state = createGame(["Sam", "Rose"], () => .5);
+  state = redrawTiles(state, () => .5);
+  assert.deepEqual(state.freshTilesRemaining, [2, 3]);
+  assert.throws(() => redrawTiles(state), /already been used/);
+  state = passTurn(state);
+  state = redrawTiles(state, () => .5);
+  assert.deepEqual(state.freshTilesRemaining, [2, 2]);
+  state = passTurn(state);
+  state = redrawTiles(state, () => .5);
+  state = passTurn(state);
+  state = passTurn(state);
+  state = redrawTiles(state, () => .5);
+  state = JSON.parse(JSON.stringify(state));
+  assert.equal(isValidState(state), true);
+  assert.deepEqual(state.freshTilesRemaining, [0, 2]);
+  state.freshTilesUsed = false;
+  assert.throws(() => redrawTiles(state), /No fresh tiles uses remain/);
+  state = passTurn(state);
+  assert.equal(getFreshTilesRemaining(state), 2);
+  assert.deepEqual(redrawTiles(state, () => .5).freshTilesRemaining, [0, 1]);
+});
+
+test("legacy fresh-tiles saves count a known use and reject invalid allowances", () => {
+  const legacy = createGame(["Sam", "Rose"], () => .5);
+  delete legacy.freshTilesRemaining;
+  assert.equal(isValidState(legacy), true);
+  assert.equal(getFreshTilesRemaining(legacy), 3);
+  assert.deepEqual(redrawTiles(legacy, () => .5).freshTilesRemaining, [2, 3]);
+  legacy.freshTilesUsed = true;
+  assert.equal(getFreshTilesRemaining(legacy), 2);
+  assert.deepEqual(passTurn(legacy).freshTilesRemaining, [2, 3]);
+  for (const value of [[4, 3], [-1, 3], [1.5, 3], [1], [3, 3], null]) {
+    const invalid = { ...legacy, freshTilesRemaining: value };
+    assert.equal(isValidState(invalid), false);
+  }
 });
 
 test("real inventory and assigned blanks survive validation after play and exchange", () => {

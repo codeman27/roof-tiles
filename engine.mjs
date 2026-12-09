@@ -9,6 +9,7 @@ const COUNTS = {
   W: 2, X: 1, Y: 2, Z: 1, "?": 2
 };
 export const BOARD_SIZE = 15;
+export const FRESH_TILES_PER_GAME = 3;
 const PATTERN = [
   "3W .. .. 2L .. .. .. 3W .. .. .. 2L .. .. 3W",
   ".. 2W .. .. .. 3L .. .. .. 3L .. .. .. 2W ..",
@@ -66,8 +67,14 @@ export function createGame(names = ["Sam", "Rose"], random = Math.random) {
     board: Array(BOARD_SIZE * BOARD_SIZE).fill(null),
     players: names.map(name => ({ name: name.trim(), score: 0, rack: bag.splice(-7) })),
     currentPlayer: 0, bag, scorelessTurns: 0, over: false, turn: 1,
+    freshTilesRemaining: [FRESH_TILES_PER_GAME, FRESH_TILES_PER_GAME],
     lastMove: `${names[0].trim()} starts. Place a word across the center star.`
   };
+}
+
+export function getFreshTilesRemaining(state, playerIndex = state.currentPlayer) {
+  if (state.freshTilesRemaining !== undefined) return state.freshTilesRemaining[playerIndex];
+  return FRESH_TILES_PER_GAME - Number(Boolean(state.freshTilesUsed) && playerIndex === state.currentPlayer);
 }
 
 function neighbor(index, step, size) {
@@ -174,7 +181,8 @@ function nextTurn(state) {
   return {
     ...state,
     players: state.players.map(player => ({ ...player, rack: [...player.rack] })),
-    bag: [...state.bag], currentPlayer: 1 - state.currentPlayer, turn: state.turn + 1, freshTilesUsed: false
+    bag: [...state.bag], currentPlayer: 1 - state.currentPlayer, turn: state.turn + 1, freshTilesUsed: false,
+    freshTilesRemaining: state.players.map((_, index) => getFreshTilesRemaining(state, index))
   };
 }
 
@@ -205,12 +213,15 @@ export function passTurn(state) {
 export function redrawTiles(state, random = Math.random) {
   if (!state || state.over) throw new Error("This game has already ended.");
   if (state.freshTilesUsed) throw new Error("Fresh tiles have already been used this turn.");
+  if (getFreshTilesRemaining(state) === 0) throw new Error("No fresh tiles uses remain for this game.");
   const rack = state.players[state.currentPlayer].rack;
   if (state.bag.length + rack.length < 7) throw new Error("At least seven tiles must be available to draw fresh tiles.");
   const bag = shuffle([...state.bag, ...rack], random);
   const players = state.players.map(player => ({ ...player, rack: [...player.rack] }));
   players[state.currentPlayer].rack = bag.splice(-7);
-  return { ...state, players, bag, freshTilesUsed: true };
+  const freshTilesRemaining = players.map((_, index) => getFreshTilesRemaining(state, index));
+  freshTilesRemaining[state.currentPlayer]--;
+  return { ...state, players, bag, freshTilesUsed: true, freshTilesRemaining };
 }
 
 export function exchangeTiles(state, rackIndices, random = Math.random) {
@@ -239,6 +250,10 @@ export function isValidState(state) {
   if (state.currentPlayer !== 0 && state.currentPlayer !== 1) return false;
   if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;
   if (state.freshTilesUsed !== undefined && typeof state.freshTilesUsed !== "boolean") return false;
+  if (state.freshTilesRemaining !== undefined && (!Array.isArray(state.freshTilesRemaining)
+    || state.freshTilesRemaining.length !== 2
+    || !state.freshTilesRemaining.every(count => Number.isInteger(count) && count >= 0 && count <= FRESH_TILES_PER_GAME)
+    || (state.freshTilesUsed && state.freshTilesRemaining[state.currentPlayer] === FRESH_TILES_PER_GAME))) return false;
   if (!Number.isInteger(state.scorelessTurns) || state.scorelessTurns < 0 || state.scorelessTurns > 6) return false;
   if (typeof state.lastMove !== "string" || state.lastMove.length > 1000) return false;
   const counts = Object.fromEntries(Object.keys(COUNTS).map(letter => [letter, 0]));

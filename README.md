@@ -26,10 +26,13 @@ reloading cannot draw twice. Reduced-motion mode reveals new letters instantly.
 The engine reserves replacement letters when a turn is committed; pending
 letters are included in the displayed bag count until revealed.
 The icon buttons above the board explain and confirm passing, exchanging, and
-drawing fresh tiles. Once per turn, Fresh tiles returns the entire rack to the
-bag, shuffles, and draws seven without ending the turn. Returned letters can
-reappear; at least seven tiles must be available between the rack and bag.
-The action and draw progress are saved, including across reloads.
+drawing fresh tiles. Each player can use Fresh tiles three times per game, at
+most once per turn. The button shows that player's remaining uses. It returns
+the entire rack to the bag, shuffles, and draws seven without ending the turn.
+Returned letters can reappear; at least seven tiles must be available between
+the rack and bag. Uses and draw progress are saved, including across reloads.
+Older games start with three uses per player, except that a Fresh tiles use on
+the current turn is counted; earlier uses were not recorded.
 Existing 11-by-11 games retain their board, bonuses, and progress so they can
 be finished; starting a new game replaces the save after confirmation.
 Friends are currently a preview;
