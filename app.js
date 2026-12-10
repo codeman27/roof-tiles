@@ -404,7 +404,7 @@ function renderBoard() {
   const viewport = boardViewport;
   const wasZoomed = viewport.classList.contains("zoomed");
   const isZoomed = placements.length > 0;
-  const oldWidth = board.getBoundingClientRect().width;
+  const oldRect = board.getBoundingClientRect();
   viewport.classList.toggle("zoomed", isZoomed);
   if (isZoomed && !wasZoomed) {
     const cell = board.children[placements[0].index].getBoundingClientRect();
@@ -412,21 +412,18 @@ function renderBoard() {
     viewport.scrollLeft += cell.left + cell.width / 2 - (bounds.left + bounds.width / 2);
     viewport.scrollTop += cell.top + cell.height / 2 - (bounds.top + bounds.height / 2);
   }
-  if (isZoomed !== wasZoomed && oldWidth > 0 && !reducedMotion.matches) animateZoom(oldWidth, isZoomed);
+  if (isZoomed !== wasZoomed && oldRect.width > 0 && !reducedMotion.matches) animateZoom(oldRect);
 }
 
-// Animate from the previous board size to the new one with a transform, since the layout change is instant.
-function animateZoom(oldWidth, zoomingIn) {
+// Animate from the previous on-screen board rect to the new one with a transform, since the layout change is instant.
+function animateZoom(oldRect) {
   const board = $("board");
   const rect = board.getBoundingClientRect();
-  const bounds = boardViewport.getBoundingClientRect();
-  const scale = oldWidth / rect.width;
-  const dx = zoomingIn ? bounds.left + bounds.width / 2 - (rect.left + rect.width / 2) : 0;
-  const dy = zoomingIn ? bounds.top + bounds.height / 2 - (rect.top + rect.height / 2) : 0;
+  const scale = oldRect.width / rect.width;
   board.getAnimations().forEach(animation => animation.cancel());
   board.animate([
-    { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
-    { transform: "none" }
+    { transformOrigin: "0 0", transform: `translate(${oldRect.left - rect.left}px, ${oldRect.top - rect.top}px) scale(${scale})` },
+    { transformOrigin: "0 0", transform: "none" }
   ], { duration: 180, easing: "ease-out" });
 }
 
