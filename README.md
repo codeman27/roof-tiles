@@ -16,6 +16,8 @@ occupied square.
 After the first letter is placed, only the board zooms in by 50% around that
 area. Drag an empty part of the board to reach other squares. Recalling all
 unplayed letters or ending the turn restores the normal board size.
+The undo button beside Recall letters returns the most recently placed
+unplayed tile to its rack slot; press it repeatedly to recall earlier tiles.
 Unplayed board tiles turn green for a valid move with a circular total-score
 badge, or clay red with an exclamation badge for an invalid move. The total
 includes crossing words and bonuses. Detailed feedback remains available to

@@ -34,7 +34,7 @@ let pendingDraws = [0, 0];
 let drawTimer = null;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const RULES = [
-  ["Place your letters", "Tap a rack letter, then a board square, or drag it there. The board zooms in after your first letter; drag an empty area to see the rest. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile or use Recall letters to take it back. Your first word must cross the center star and have at least two letters."],
+  ["Place your letters", "Tap a rack letter, then a board square, or drag it there. The board zooms in after your first letter; drag an empty area to see the rest. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile to recall it, use the undo button to recall letters one at a time, or use Recall letters to take them all back. Your first word must cross the center star and have at least two letters."],
   ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
   ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Use all seven letters for 50 extra points. Blanks keep their chosen letter and always score zero."],
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
@@ -377,6 +377,7 @@ function renderRack() {
   renderBagCount();
   $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[state.currentPlayer].name}’s letters`;
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
+  $("undo-letter").disabled = exchanging || drawing || !placements.length;
   $("pass-turn").disabled = exchanging || drawing;
   $("swap-tiles").disabled = drawing;
   updateFreshTilesControl();
@@ -761,6 +762,10 @@ $("board-clear").addEventListener("click", () => {
   renderBoard();
   renderRack();
   announce("");
+});
+$("undo-letter").addEventListener("click", () => {
+  if (exchanging || !placements.length) return;
+  recallTile(placements[placements.length - 1]);
 });
 function commit(nextState, drawnCount = 0) {
   pendingDraws[state.currentPlayer] = drawnCount;
