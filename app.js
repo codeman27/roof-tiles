@@ -505,7 +505,7 @@ function revealDrawnTile() {
   const rackIndex = state.players[state.currentPlayer].rack.length - pendingDraws[state.currentPlayer] - 1;
   $("rack").querySelector(`[data-rack-index="${rackIndex}"]`)?.classList.add("tile-arriving");
   if (drawingTiles()) {
-    drawTimer = setTimeout(revealDrawnTile, 450);
+    drawTimer = setTimeout(revealDrawnTile, 300);
   } else {
     announce("Your letters are ready.");
     $("rack").querySelector("button")?.focus({ preventScroll: true });
@@ -521,7 +521,7 @@ function startTileDraw() {
     return;
   }
   announce("Drawing your letters…");
-  drawTimer = setTimeout(revealDrawnTile, 450);
+  drawTimer = setTimeout(revealDrawnTile, 300);
 }
 
 function updatePreview() {
