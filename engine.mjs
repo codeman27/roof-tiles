@@ -92,6 +92,17 @@ function collectWord(board, index, step, size) {
   return { key: `${start}:${step}`, indices, word: indices.map(i => board[i].letter).join("") };
 }
 
+export function wordsAt(state, index) {
+  const size = getBoardSize(state);
+  if (!Number.isInteger(index) || index < 0 || index >= state.board.length || !state.board[index]) return [];
+  return [1, size].map(step => collectWord(state.board, index, step, size))
+    .filter(result => result.indices.length > 1)
+    .map(result => ({
+      word: result.word,
+      direction: result.key.endsWith(":1") ? "across" : "down"
+    }));
+}
+
 const invalid = error => ({ valid: false, error, score: 0, words: [] });
 
 function analyzeMove(state, placements, dictionary) {

@@ -9,6 +9,9 @@ Each player card quietly shows that player's last completed word or words and
 the points earned for that move, separate from their running total. This
 survives passes, exchanges, and reloads. Older saves start tracking on the next
 word played; a dash means no recorded play yet.
+Tap any played board tile to choose an across or down word and view its
+definition offline. If an exact spelling is missing, the app may suggest
+possible base forms; some playable words have no definition.
 On touchscreens, the highlighted drop target follows the center of the floating
 tile above your finger, including when returning a letter to the shelf. On the
 board, the tile snaps to the square it will land on; a red outline marks an
@@ -90,7 +93,7 @@ letters from three pinned, freely redistributable sources:
 This adds **12,335** playable words, including ZEN, EW, SELFIE, and BITCOIN.
 It is **not** an official Scrabble dictionary or an exact tournament match:
 for example, ZENS is still absent. The broader list may accept words that a
-particular Scrabble edition does not. No definitions are bundled. These
+particular Scrabble edition does not. These
 sources are unmoderated and may contain offensive or adult vocabulary.
 Names, abbreviations, punctuation, and accents are not converted into extra
 words. ESDB excludes abbreviation/nonword/special/wordpart POS categories
@@ -109,6 +112,16 @@ node --test engine.test.mjs sw.test.mjs dictionary.test.mjs
 The importer verifies SHA-256 checksums, runs ESDB's own export tooling in a
 temporary directory, and sorts/deduplicates the result. Builds and games use
 the committed assets and never download third-party dictionaries at runtime.
+
+Definitions for 59,585 playable spellings come from Open English WordNet
+(CC BY 4.0), via the pinned
+[English Dictionary Open Source dataset](https://github.com/CloudBytes-Academy/English-Dictionary-Open-Source/tree/616351c09edb3e57558f41aa500a3c2e73ad535c/v2).
+The word list and definitions have different coverage. Regular inflections
+may show possible base forms using WordNet's suffix-detachment rules; these
+are suggestions rather than guaranteed matches. See
+[`data/definitions-license.txt`](data/definitions-license.txt) for attribution
+and notices. Rebuild the definitions with `python3 deploy/update-definitions.py`
+(network access required).
 
 ## Install
 

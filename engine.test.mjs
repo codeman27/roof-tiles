@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, getBoardSize, getPremiums, getFreshTilesRemaining } from "./engine.mjs";
+import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, getBoardSize, getPremiums, getFreshTilesRemaining, wordsAt } from "./engine.mjs";
 
 const dictionary = new Set(["CAT", "CATS", "AT", "AS", "TO", "CAR", "ART", "RAT", "CART", "RAIN", "READ", "RATE", "RETAINS", "DOG", "ZA", "AA"]);
 const tile = (letter, blank = false) => ({ letter, blank });
@@ -14,6 +14,17 @@ function fixture(rack = "CATRAIN", existing = {}) {
 }
 const opening = [placement(111, 0, "C"), placement(112, 1, "A"), placement(113, 2, "T")];
 
+test("played tile lookup returns crossing words without wrapping rows", () => {
+  const state = fixture("", { 111: "C", 112: tile("A", true), 113: "T", 97: "R", 127: "T", 14: "A", 15: "T" });
+  assert.deepEqual(wordsAt(state, 112), [{ word: "CAT", direction: "across" }, { word: "RAT", direction: "down" }]);
+  assert.deepEqual(wordsAt(state, 111), [{ word: "CAT", direction: "across" }]);
+  assert.deepEqual(wordsAt(state, 14), []);
+  assert.deepEqual(wordsAt(state, 0), []);
+  const compact = { board: Array(121).fill(null) };
+  compact.board[10] = tile("A");
+  compact.board[21] = tile("T");
+  assert.deepEqual(wordsAt(compact, 10), [{ word: "AT", direction: "down" }]);
+});
 test("initial state, inventory, and saved-state validation survive real moves", () => {
   let state = createGame();
   assert.equal(getBoardSize(state), 15);

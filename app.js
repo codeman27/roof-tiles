@@ -1,4 +1,5 @@
-import { BOARD_SIZE, FRESH_TILES_PER_GAME, POINTS, getBoardSize, getPremiums, getFreshTilesRemaining, createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState } from "./engine.mjs";
+import { BOARD_SIZE, FRESH_TILES_PER_GAME, POINTS, getBoardSize, getPremiums, getFreshTilesRemaining, createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, wordsAt } from "./engine.mjs";
+import { findDefinitions } from "./definitions.mjs";
 
 const $ = id => document.getElementById(id);
 const boardViewport = document.querySelector(".board-viewport");
@@ -19,6 +20,8 @@ let games = [];
 let selectedGameId = null;
 let saveBlocked = false;
 let dictionary = null;
+let definitions = null;
+let definitionRequest = 0;
 let locked = true;
 let placements = [];
 let selected = null;
@@ -44,7 +47,7 @@ const RULES = [
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
   ["Keep your letters private", "Completed turns are saved in this browser; unplayed tiles are not. Going home or switching apps hides letters and recalls unplayed tiles. Pass-screen privacy hides letters from casual view, not from someone inspecting the browser’s saved data."],
-  ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. This includes ZEN and more word-game vocabulary, but is not an official Scrabble list. Some accepted words may differ. Names and one-letter words are not supported."]
+  ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. Tap a played tile to look up words using offline Open English WordNet definitions. Some playable words have no definition. This is not an official Scrabble list; names and one-letter words are not supported."]
 ];
 
 function reportError(message, source = "general") {
@@ -133,6 +136,7 @@ function hideLetters() {
   confirmAction = null;
   $("confirm-dialog").close();
   $("blank-dialog").close();
+  $("word-dialog").close();
   $("game-menu-dialog").close();
   render();
 }
@@ -391,7 +395,7 @@ function renderBoard() {
       const points = document.createElement("small");
       points.textContent = tile.blank ? 0 : POINTS[tile.letter];
       cell.append(points);
-      cell.setAttribute("aria-label", `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : ", played"}`);
+      cell.setAttribute("aria-label", `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : ", played; tap to look up words"}`);
     } else {
       if (premium.word > 1) cell.classList.add("word-bonus");
       if (premium.letter > 1) cell.classList.add("letter-bonus");
@@ -790,11 +794,16 @@ $("board").addEventListener("keydown", event => {
 });
 $("board").addEventListener("click", event => {
   const cell = event.target.closest("[data-index]");
-  if (!cell || locked || state.over) return;
+  if (!cell || (locked && !state.over)) return;
   const index = Number(cell.dataset.index);
   focusedCell = index;
   $("board").querySelector('[tabindex="0"]').tabIndex = -1;
   cell.tabIndex = 0;
+  if (state.board[index]) {
+    showWordOptions(index);
+    return;
+  }
+  if (state.over) return;
   if (exchanging) {
     announce("Cancel the exchange before placing letters.", true);
     return;
@@ -803,14 +812,71 @@ $("board").addEventListener("click", event => {
   if (draft) {
     recallTile(draft);
     $("board").querySelector(`[data-index="${index}"]`).focus({ preventScroll: true });
-  } else if (state.board[index]) {
-    announce("That letter is already played. Choose an empty square.", true);
   } else if (selected === null) {
     announce("Choose a letter from your rack first.", true);
   } else {
     requestPlacement(index, selected);
   }
 });
+
+function showWordOptions(index) {
+  const words = wordsAt(state, index);
+  const options = $("word-options");
+  options.replaceChildren();
+  $("word-definition").replaceChildren();
+  $("word-dialog-heading").textContent = "Look up a word";
+  if (!words.length) {
+    $("word-definition").textContent = "No complete played word crosses this tile.";
+  }
+  for (const { word, direction } of words) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary";
+    button.textContent = `Look up ${word} (${direction})`;
+    button.addEventListener("click", () => showDefinition(word));
+    options.append(button);
+  }
+  $("word-dialog").showModal();
+}
+
+async function showDefinition(word) {
+  const request = ++definitionRequest;
+  const result = $("word-definition");
+  $("word-dialog-heading").textContent = word;
+  result.textContent = "Loading definition…";
+  try {
+    if (!definitions) {
+      const response = await fetch("./data/definitions.json");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      definitions = await response.json();
+    }
+    if (request !== definitionRequest || !$("word-dialog").open) return;
+    result.replaceChildren();
+    const matches = findDefinitions(definitions, word);
+    if (!matches.length) {
+      result.textContent = "No definition is available in the local dictionary for this word.";
+      return;
+    }
+    for (const match of matches) {
+      if (match.word !== word.toLowerCase()) {
+        const label = document.createElement("p");
+        label.textContent = `Possible base form: ${match.word.toUpperCase()}`;
+        result.append(label);
+      }
+      const list = document.createElement("ol");
+      for (const [part, definition] of match.entries) {
+        const item = document.createElement("li");
+        item.textContent = `${part}: ${definition}`;
+        list.append(item);
+      }
+      result.append(list);
+    }
+  } catch (error) {
+    if (request !== definitionRequest || !$("word-dialog").open) return;
+    result.textContent = `Definitions could not be loaded: ${error.message}. Select the word to try again.`;
+  }
+}
+$("word-dialog").addEventListener("close", () => { definitionRequest++; });
 
 function recallTile(tile) {
   placements = placements.filter(placement => placement.rackIndex !== tile.rackIndex);

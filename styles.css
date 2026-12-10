@@ -217,6 +217,9 @@ dialog h2 { font-size: 32px; }
 dialog p { font-size: 16px; margin: 14px 0 20px; }
 dialog label { display: block; margin: 15px 0 5px; font-size: 16px; font-weight: 650; }
 dialog .btn { margin-top: 14px; }
+.word-definition ol { padding-left: 1.5em; }
+.word-definition li { margin: 0.6em 0; line-height: 1.45; }
+dialog .definition-credit { font-size: 13px; }
 .dialog-actions { margin-top: 20px; }
 .blank-choices { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
 .blank-choice { min-width: 44px; min-height: 48px; border-radius: 7px; background: #fff7df; border: 1px solid #cebf9e; font-size: 22px; }

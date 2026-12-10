@@ -2,10 +2,26 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createGame, evaluateMove } from "./engine.mjs";
+import { findDefinitions } from "./definitions.mjs";
 
 const words = (await readFile(new URL("./data/words.txt", import.meta.url), "utf8")).trim().split("\n");
 const dictionary = new Set(words.map(word => word.toUpperCase()));
+const definitions = JSON.parse(await readFile(new URL("./data/definitions.json", import.meta.url), "utf8"));
 
+test("bundled definitions contain usable entries for playable words", () => {
+  assert.ok(definitions.cat.some(([part, definition]) => part === "noun" && /feline|domestic/i.test(definition)));
+  assert.ok(Object.keys(definitions).every(word => dictionary.has(word.toUpperCase())));
+  assert.ok(Object.values(definitions).every(entries => entries.length && entries.every(([part, text]) =>
+    typeof part === "string" && typeof text === "string" && text.length)));
+});
+
+test("definition lookup prefers exact matches and labels possible inflections", () => {
+  const entries = { cat: [["noun", "a feline"], ["verb", "raise an anchor"]], cats: [["noun", "an exact match"]] };
+  assert.deepEqual(findDefinitions(entries, "CATS"), [{ word: "cats", entries: entries.cats }]);
+  delete entries.cats;
+  assert.deepEqual(findDefinitions(entries, "CATS"), [{ word: "cat", entries: entries.cat }]);
+  assert.deepEqual(findDefinitions(entries, "UNKNOWN"), []);
+});
 test("the bundled dictionary accepts newly supported and existing game words", () => {
   for (const word of ["ZEN", "EW", "SELFIE", "BITCOIN", "CAT", "QI", "ZA", "QAT", "QOPH", "ZAX", "ZO"]) {
     const state = createGame();
