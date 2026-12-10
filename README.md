@@ -39,7 +39,9 @@ the rack and bag. Uses and draw progress are saved, including across reloads.
 Older games start with three uses per player, except that a Fresh tiles use on
 the current turn is counted; earlier uses were not recorded.
 Existing 11-by-11 games retain their board, bonuses, and progress so they can
-be finished; starting a new game replaces the save after confirmation.
+be finished. Your games lists local games on this device and lets you start
+another without replacing existing games. Existing single-game saves migrate
+when the next game is saved. Game details and instructions are under About.
 Friends are currently a preview;
 online multiplayer is not implemented.
 

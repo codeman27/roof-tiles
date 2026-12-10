@@ -15,6 +15,9 @@ document.addEventListener("gesturestart", event => event.preventDefault(), { pas
 
 const SAVE_KEY = "wordwell-local-v1";
 let state = null;
+let games = [];
+let selectedGameId = null;
+let saveBlocked = false;
 let dictionary = null;
 let locked = true;
 let placements = [];
@@ -52,31 +55,59 @@ function reportError(message, source = "general") {
 
 function readSave() {
   pendingDraws = [0, 0];
+  games = [];
+  selectedGameId = null;
+  saveBlocked = false;
   try {
     const saved = localStorage.getItem(SAVE_KEY);
     if (!saved) return null;
     const envelope = JSON.parse(saved);
-    if (envelope.version !== 1 || !isValidState(envelope.state)) {
+    if (envelope.version === 1) {
+      games = [{ id: 1, state: envelope.state, pendingDraws: envelope.pendingDraws === undefined ? [0, 0] : envelope.pendingDraws }];
+      selectedGameId = 1;
+    } else if (envelope.version === 2 && Array.isArray(envelope.games)) {
+      games = envelope.games;
+      selectedGameId = envelope.selectedGameId;
+    } else {
       throw new Error("The saved game has an unsupported or damaged format.");
     }
-    if (envelope.pendingDraws !== undefined) {
-      if (!Array.isArray(envelope.pendingDraws) || envelope.pendingDraws.length !== 2
-        || !envelope.pendingDraws.every((count, index) => Number.isInteger(count)
-          && count >= 0 && count <= envelope.state.players[index].rack.length)) {
+    const ids = new Set();
+    for (const game of games) {
+      if (!game || !Number.isSafeInteger(game.id) || game.id < 1 || ids.has(game.id) || !isValidState(game.state)) {
+        throw new Error("The saved game has an unsupported or damaged format.");
+      }
+      ids.add(game.id);
+      if (!Array.isArray(game.pendingDraws) || game.pendingDraws.length !== 2
+        || !game.pendingDraws.every((count, index) => Number.isInteger(count)
+          && count >= 0 && count <= game.state.players[index].rack.length)) {
         throw new Error("The saved tile draw has an unsupported or damaged format.");
       }
-      pendingDraws = [...envelope.pendingDraws];
     }
-    return envelope.state;
+    const selectedGame = games.find(game => game.id === selectedGameId);
+    if ((games.length && !selectedGame) || (!games.length && selectedGameId !== null)) {
+      throw new Error("The selected game has an unsupported or damaged format.");
+    }
+    if (!selectedGame) return null;
+    pendingDraws = [...selectedGame.pendingDraws];
+    return selectedGame.state;
   } catch (error) {
-    reportError(`Your saved game could not be opened: ${error.message} Start a new game to replace it.`);
+    games = [];
+    selectedGameId = null;
+    saveBlocked = true;
+    reportError(`Your saved games could not be opened: ${error.message} Your saved data has not been replaced.`);
     return null;
   }
 }
 
 function save() {
+  if (saveBlocked) return false;
+  const game = games.find(item => item.id === selectedGameId);
+  if (game) {
+    game.state = state;
+    game.pendingDraws = [...pendingDraws];
+  }
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, state, pendingDraws }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 2, games, selectedGameId }));
     return true;
   } catch (error) {
     reportError(`This game could not be saved: ${error.message} You can keep playing, but reloading may lose progress.`);
@@ -111,11 +142,11 @@ function showScreen(name) {
   activeScreen = name;
   document.body.classList.toggle("board-screen", name === "board");
   document.body.classList.toggle("playing-board", name === "board" && !$("game-content").hidden);
-  ["home", "board", "friends"].forEach(screen => {
+  ["home", "games", "board", "friends"].forEach(screen => {
     $(`screen-${screen}`).hidden = screen !== name;
   });
   document.querySelectorAll("[data-screen]").forEach(button => {
-    button.setAttribute("aria-pressed", String(button.dataset.screen === name));
+    button.setAttribute("aria-pressed", String(button.dataset.screen === name || (button.dataset.screen === "home" && name === "games")));
   });
   document.querySelector(`#screen-${name} h1`).focus();
   updateMenu();
@@ -124,7 +155,7 @@ function showScreen(name) {
 function updateMenu() {
   $("game-turn-actions").hidden = activeScreen !== "board" || !state || locked || state.over;
   $("game-details").disabled = !state;
-  document.querySelector('[data-screen="board"]').disabled = !state;
+  $("new-game").disabled = saveBlocked;
 }
 
 document.querySelectorAll("[data-screen], [data-goto]").forEach(button => {
@@ -140,12 +171,17 @@ document.querySelector(".brand").addEventListener("click", event => {
 
 function openNewGame() {
   $("game-menu-dialog").close();
-  $("restart-warning").textContent = state ? "Replaces the game on this device." : "Two players, one device.";
+  if (saveBlocked) return;
+  $("restart-warning").textContent = "Two players, one device. Your other local games will stay saved.";
   $("names-error").hidden = true;
   $("new-game-dialog").showModal();
 }
 $("new-game").addEventListener("click", openNewGame);
-$("home-play").addEventListener("click", () => state ? showScreen("board") : openNewGame());
+$("home-play").addEventListener("click", () => {
+  if (games.length > 1) showScreen("games");
+  else if (state) showScreen("board");
+  else openNewGame();
+});
 $("new-game-form").addEventListener("submit", event => {
   event.preventDefault();
   const names = [$("player-one").value.trim(), $("player-two").value.trim()];
@@ -154,8 +190,11 @@ $("new-game-form").addEventListener("submit", event => {
     $("names-error").hidden = false;
     return;
   }
+  hideLetters();
   state = createGame(names);
   pendingDraws = [7, 7];
+  selectedGameId = games.reduce((max, game) => Math.max(max, game.id), 0) + 1;
+  games.push({ id: selectedGameId, state, pendingDraws: [...pendingDraws] });
   focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
   $("app-error").hidden = true;
   save();
@@ -166,6 +205,16 @@ $("new-game-form").addEventListener("submit", event => {
 });
 document.querySelectorAll("[data-close]").forEach(button => {
   button.addEventListener("click", () => $(button.dataset.close).close());
+});
+document.querySelectorAll("[data-back]").forEach(button => {
+  button.addEventListener("click", () => {
+    button.closest("dialog").close();
+    $(button.dataset.back).showModal();
+  });
+  button.closest("dialog").addEventListener("cancel", event => {
+    event.preventDefault();
+    button.click();
+  });
 });
 document.querySelectorAll("[data-open]").forEach(button => {
   button.addEventListener("click", () => {
@@ -197,11 +246,14 @@ $("rules-next").addEventListener("click", () => {
 });
 
 function renderHome() {
-  $("home-turn").textContent = state ? (state.over ? "Game complete" : `${state.players[state.currentPlayer].name}’s turn`) : "Make yourself at home";
+  const multiple = games.length > 1;
+  $("home-turn").textContent = multiple ? `${games.length} local games` : state ? (state.over ? "Game complete" : `${state.players[state.currentPlayer].name}’s turn`) : "Make yourself at home";
   $("home-turn").title = $("home-turn").textContent;
-  $("ready-heading").textContent = state ? (state.over ? "A game well played" : "Your local game") : "A word with a friend";
+  $("ready-heading").textContent = multiple ? "Your local games" : state ? (state.over ? "A game well played" : "Your local game") : "A word with a friend";
   $("home-scores").replaceChildren();
-  if (state) {
+  if (multiple) {
+    $("home-scores").textContent = "Pick up where you left off.";
+  } else if (state) {
     state.players.forEach(player => {
       const span = document.createElement("span");
       const name = document.createElement("span");
@@ -216,11 +268,42 @@ function renderHome() {
   } else {
     $("home-scores").textContent = "Ready when you are.";
   }
-  $("home-play").textContent = state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
+  $("home-play").textContent = multiple ? "View your games →" : state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
+  $("home-play").disabled = saveBlocked && !state;
+  document.querySelector(".home-games-link").hidden = multiple;
+}
+
+function renderGames() {
+  const list = $("games-list");
+  list.replaceChildren();
+  $("games-empty").hidden = games.length > 0;
+  games.forEach(game => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "game-list-item";
+    const title = document.createElement("strong");
+    title.textContent = game.state.players.map(player => player.name).join(" & ");
+    const details = document.createElement("span");
+    const scores = game.state.players.map(player => player.score).join(" – ");
+    details.textContent = `${game.state.over ? "Game complete" : `${game.state.players[game.state.currentPlayer].name}’s turn`} · ${scores}`;
+    button.append(title, details);
+    button.addEventListener("click", () => {
+      hideLetters();
+      selectedGameId = game.id;
+      state = game.state;
+      pendingDraws = [...game.pendingDraws];
+      focusedCell = Math.floor(state.board.length / 2);
+      save();
+      render();
+      showScreen("board");
+    });
+    list.append(button);
+  });
 }
 
 function render() {
   renderHome();
+  renderGames();
   const needsHandoff = !state || (locked && !state.over);
   $("handoff").hidden = !needsHandoff;
   $("game-content").hidden = needsHandoff;
@@ -866,7 +949,7 @@ window.addEventListener("storage", event => {
   state = readSave();
   if (state) focusedCell = Math.floor(state.board.length / 2);
   hideLetters();
-  reportError("The saved game changed in another tab. This tab has refreshed it and hidden the letters. Use one tab at a time.");
+  if (!saveBlocked) reportError("The saved games changed in another tab. This tab has refreshed them and hidden the letters. Use one tab at a time.");
 });
 
 async function loadDictionary() {
