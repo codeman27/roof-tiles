@@ -6,7 +6,8 @@ await mkdir(new URL("../dist/data/", import.meta.url), { recursive: true });
 const assets = [
   "index.html", "styles.css", "app.js", "engine.mjs", "definitions.mjs", "sw.js",
   "manifest.webmanifest", "brand-logo.png", "icon-192.png", "icon-512.png",
-  "data/words.txt", "data/word-list-license.txt", "data/definitions.json", "data/definitions-license.txt"
+  "data/words.txt", "data/word-list-license.txt", "data/definitions.json", "data/definitions-license.txt",
+  "data/wiktionary-definitions.json", "data/wiktionary-license.txt"
 ];
 for (const asset of assets) {
   await cp(new URL(`../${asset}`, import.meta.url), new URL(`../dist/${asset}`, import.meta.url));

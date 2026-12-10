@@ -1,5 +1,5 @@
 import { BOARD_SIZE, FRESH_TILES_PER_GAME, POINTS, getBoardSize, getPremiums, getFreshTilesRemaining, createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, wordsAt } from "./engine.mjs";
-import { findDefinitions } from "./definitions.mjs";
+import { findDefinitions, findWiktionaryDefinitions } from "./definitions.mjs";
 
 const $ = id => document.getElementById(id);
 const boardViewport = document.querySelector(".board-viewport");
@@ -21,6 +21,7 @@ let selectedGameId = null;
 let saveBlocked = false;
 let dictionary = null;
 let definitions = null;
+let wiktionaryDefinitions = null;
 let definitionRequest = 0;
 let locked = true;
 let placements = [];
@@ -47,7 +48,7 @@ const RULES = [
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
   ["Keep your letters private", "Completed turns are saved in this browser; unplayed tiles are not. Going home or switching apps hides letters and recalls unplayed tiles. Pass-screen privacy hides letters from casual view, not from someone inspecting the browser’s saved data."],
-  ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. Tap a played tile to look up words using offline Open English WordNet definitions. Some playable words have no definition. This is not an official Scrabble list; names and one-letter words are not supported."]
+  ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. Tap a played tile to look up offline definitions from Open English WordNet and Wiktionary. Some playable words have no definition. This is not an official Scrabble list; names and one-letter words are not supported."]
 ];
 
 function reportError(message, source = "general") {
@@ -851,8 +852,22 @@ async function showDefinition(word) {
       definitions = await response.json();
     }
     if (request !== definitionRequest || !$("word-dialog").open) return;
+    let matches;
+    let wiktionary = false;
+    if (Object.hasOwn(definitions, word.toLowerCase())) {
+      matches = findDefinitions(definitions, word);
+    } else {
+      if (!wiktionaryDefinitions) {
+        const response = await fetch("./data/wiktionary-definitions.json");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        wiktionaryDefinitions = await response.json();
+      }
+      if (request !== definitionRequest || !$("word-dialog").open) return;
+      matches = findWiktionaryDefinitions(wiktionaryDefinitions, word);
+      wiktionary = matches.length > 0;
+      if (!wiktionary) matches = findDefinitions(definitions, word);
+    }
     result.replaceChildren();
-    const matches = findDefinitions(definitions, word);
     if (!matches.length) {
       result.textContent = "No definition is available in the local dictionary for this word.";
       return;
@@ -860,7 +875,7 @@ async function showDefinition(word) {
     for (const match of matches) {
       if (match.word !== word.toLowerCase()) {
         const label = document.createElement("p");
-        label.textContent = `Possible base form: ${match.word.toUpperCase()}`;
+        label.textContent = `${wiktionary ? "Related form" : "Possible base form"}: ${match.word.toUpperCase()}`;
         result.append(label);
       }
       const list = document.createElement("ol");
@@ -870,6 +885,12 @@ async function showDefinition(word) {
         list.append(item);
       }
       result.append(list);
+      if (wiktionary) {
+        const source = document.createElement("a");
+        source.href = `https://en.wiktionary.org/wiki/${encodeURIComponent(match.word)}#English`;
+        source.textContent = `Wiktionary: ${match.word}`;
+        result.append(source);
+      }
     }
   } catch (error) {
     if (request !== definitionRequest || !$("word-dialog").open) return;

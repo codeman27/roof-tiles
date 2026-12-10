@@ -12,7 +12,7 @@ function worker({ failInstall = false } = {}) {
     async addAll(requests) {
       assert.ok(requests.length > 10);
       assert.ok(requests.every(request => request.cache === "reload"));
-      for (const asset of ["./definitions.mjs", "./data/definitions.json", "./data/definitions-license.txt"]) {
+      for (const asset of ["./definitions.mjs", "./data/definitions.json", "./data/definitions-license.txt", "./data/wiktionary-definitions.json", "./data/wiktionary-license.txt"]) {
         assert.ok(requests.some(request => request.url === asset), `${asset} must be available offline`);
       }
       if (failInstall) throw new Error("Offline shell could not download.");

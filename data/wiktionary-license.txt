@@ -1,0 +1,16 @@
+Wiktionary definition supplement
+
+Definitions from English Wiktionary, by its contributors, licensed under
+Creative Commons Attribution-ShareAlike 4.0:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Source: https://github.com/igarashitm/dictpack/releases/tag/v2026.12.05.001
+English entries extracted using Wiktextract (https://kaikki.org/) and
+packaged by dictpack from a 2026-12-05 extract. The source also identifies
+the GNU Free Documentation License as an available Wiktionary license.
+
+Changes: entries were filtered to playable spellings and related forms,
+and reduced to part of speech, sense labels, definitions, and form links.
+The accompanying data/wiktionary-definitions.json is available under
+CC BY-SA 4.0. The dictionary dialog links to the source entry and its
+revision history, where the original contributors can be credited.

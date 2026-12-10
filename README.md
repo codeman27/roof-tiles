@@ -10,8 +10,8 @@ the points earned for that move, separate from their running total. This
 survives passes, exchanges, and reloads. Older saves start tracking on the next
 word played; a dash means no recorded play yet.
 Tap any played board tile to choose an across or down word and view its
-definition offline. If an exact spelling is missing, the app may suggest
-possible base forms; some playable words have no definition.
+definition offline. If an exact spelling is missing, the app may show related
+forms or suggest possible base forms; some playable words have no definition.
 On touchscreens, the highlighted drop target follows the center of the floating
 tile above your finger, including when returning a letter to the shelf. On the
 board, the tile snaps to the square it will land on; a red outline marks an
@@ -116,12 +116,19 @@ the committed assets and never download third-party dictionaries at runtime.
 Definitions for 59,585 playable spellings come from Open English WordNet
 (CC BY 4.0), via the pinned
 [English Dictionary Open Source dataset](https://github.com/CloudBytes-Academy/English-Dictionary-Open-Source/tree/616351c09edb3e57558f41aa500a3c2e73ad535c/v2).
-The word list and definitions have different coverage. Regular inflections
-may show possible base forms using WordNet's suffix-detachment rules; these
-are suggestions rather than guaranteed matches. See
+The offline supplement adds English Wiktionary definitions (CC BY-SA 4.0)
+from the pinned [dictpack release](https://github.com/igarashitm/dictpack/releases/tag/v2026.12.05.001),
+extracted using [Wiktextract](https://kaikki.org/). Together the datasets
+provide exact definitions or related forms for 231,564 playable spellings,
+including NURR; the remaining words may have no definition. Related forms
+can include alternative spellings and inflections. If neither source has a
+match, regular inflections may suggest possible base forms using WordNet's
+suffix-detachment rules; these are not guaranteed matches. See
 [`data/definitions-license.txt`](data/definitions-license.txt) for attribution
-and notices. Rebuild the definitions with `python3 deploy/update-definitions.py`
-(network access required).
+and notices, and [`data/wiktionary-license.txt`](data/wiktionary-license.txt)
+for Wiktionary attribution and license. Rebuild the definitions with
+`python3 deploy/update-definitions.py` followed by
+`python3 deploy/update-wiktionary.py` (network access required).
 
 ## Install
 

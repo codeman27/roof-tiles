@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createGame, evaluateMove } from "./engine.mjs";
-import { findDefinitions } from "./definitions.mjs";
+import { findDefinitions, findWiktionaryDefinitions } from "./definitions.mjs";
 
 const words = (await readFile(new URL("./data/words.txt", import.meta.url), "utf8")).trim().split("\n");
 const dictionary = new Set(words.map(word => word.toUpperCase()));
 const definitions = JSON.parse(await readFile(new URL("./data/definitions.json", import.meta.url), "utf8"));
+const wiktionary = JSON.parse(await readFile(new URL("./data/wiktionary-definitions.json", import.meta.url), "utf8"));
 
 test("bundled definitions contain usable entries for playable words", () => {
   assert.ok(definitions.cat.some(([part, definition]) => part === "noun" && /feline|domestic/i.test(definition)));
@@ -30,6 +31,19 @@ test("the bundled dictionary accepts newly supported and existing game words", (
     const placements = [...word].map((letter, rackIndex) => ({ index: start + rackIndex, rackIndex, letter }));
     assert.equal(evaluateMove(state, placements, dictionary).valid, true, word);
   }
+});
+
+test("offline Wiktionary includes missing words and resolves related forms", () => {
+  const nurr = findWiktionaryDefinitions(wiktionary, "NURR");
+  assert.ok(nurr.some(match => match.word === "knur" && match.entries.some(([, text]) => /wooden ball/i.test(text))));
+  const selfie = findWiktionaryDefinitions(wiktionary, "SELFIE");
+  assert.ok(selfie.some(match => match.word === "selfie" && match.entries.some(([, text]) => /photograph/i.test(text))));
+  assert.deepEqual(findWiktionaryDefinitions(wiktionary, "QZXQZX"), []);
+  const covered = words.filter(word => Object.hasOwn(definitions, word)
+    || Object.hasOwn(wiktionary.entries, word) || Object.hasOwn(wiktionary.forms, word));
+  assert.ok(covered.length > 225000, "The offline definition supplement is incomplete.");
+  assert.ok(Object.values(wiktionary.forms).every(lemmas =>
+    lemmas.length && lemmas.every(lemma => Object.hasOwn(wiktionary.entries, lemma))));
 });
 
 test("the merged list stays game-shaped and does not manufacture words from names or punctuation", () => {

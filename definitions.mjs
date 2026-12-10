@@ -19,3 +19,12 @@ export function findDefinitions(dictionary, word) {
   }
   return [...matches].map(([word, entries]) => ({ word, entries }));
 }
+
+export function findWiktionaryDefinitions(dictionary, word) {
+  const spelling = word.toLowerCase();
+  if (Object.hasOwn(dictionary.entries, spelling)) {
+    return [{ word: spelling, entries: dictionary.entries[spelling] }];
+  }
+  if (!Object.hasOwn(dictionary.forms, spelling)) return [];
+  return dictionary.forms[spelling].map(lemma => ({ word: lemma, entries: dictionary.entries[lemma] }));
+}
