@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { aggregateStats, mergeSummaries, statsForGames, summarizeGame } from "./stats.mjs";
+
+const peer = "a".repeat(64);
+function summary(id, score, opponentScore, words = [], bestPlay = null, sevenLetterPlays = 0) {
+  return { gameId: id.repeat(32), peer, score, opponentScore, words, bestPlay, sevenLetterPlays };
+}
+
+test("records include ties in win percentage and deduplicate completed games", () => {
+  const win = summary("1", 100, 80, ["CAT", "AT"], { words: ["CAT", "AT"], score: 18 }, 1);
+  const loss = summary("2", 60, 90, ["CAT", "ROOF"], { words: ["ROOF"], score: 12 });
+  const tie = summary("3", 75, 75);
+  const stats = aggregateStats([win, loss, tie, win]);
+  assert.deepEqual(stats.overall, { wins: 1, losses: 1, ties: 1, played: 3, winPercentage: 100 / 3, winLossRatio: "1:1" });
+  assert.equal(stats.friends[0].peer, peer);
+  assert.equal(stats.wordsPlayed, 4);
+  assert.equal(stats.uniqueWords, 3);
+  assert.equal(stats.sevenLetterPlays, 1);
+  assert.equal(stats.longestWord.word, "ROOF");
+  assert.equal(stats.bestPlay.score, 18);
+  assert.equal(stats.bestGame.score, 100);
+  assert.equal(stats.totalPoints, 235);
+  assert.equal(stats.averageScore, 235 / 3);
+});
+
+test("empty, unfinished and conflicting statistics are not presented as completed records", () => {
+  assert.equal(aggregateStats([]).overall.winPercentage, null);
+  assert.equal(aggregateStats([summary("1", 10, 5)]).overall.winLossRatio, null);
+  assert.throws(() => summarizeGame({ status: "active" }, "b".repeat(64)), /Only complete/);
+  assert.throws(() => mergeSummaries([summary("1", 1, 0)], [summary("1", 2, 0)]), /Conflicting/);
+});
+
+test("known incomplete or conflicting histories are excluded without discarding saved records", () => {
+  const owner = "b".repeat(64);
+  const kept = summary("1", 10, 5);
+  const incomplete = summary("2", 7, 4);
+  const conflict = summary("3", 9, 3);
+  const unavailable = summary("4", 2, 1);
+  const finished = (record, score = record.score) => ({
+    id: record.gameId, status: "finished", players: [owner, peer], turns: [],
+    state: { over: true, players: [{ score }, { score: record.opponentScore }] }
+  });
+  const result = statsForGames([kept, incomplete, conflict, unavailable], [
+    finished(kept), { id: incomplete.gameId, status: "incomplete" }, finished(conflict, 11)
+  ], owner);
+  assert.equal(result.stats.overall.played, 2);
+  assert.equal(result.stats.totalPoints, 12);
+  assert.equal(result.excluded, 2);
+  assert.equal(result.unavailable, 1);
+});

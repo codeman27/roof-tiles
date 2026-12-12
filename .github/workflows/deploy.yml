@@ -21,11 +21,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
       - name: Check syntax and test
         run: |
           node --check app.js
           node --check sw.js
-          node --test engine.test.mjs sw.test.mjs dictionary.test.mjs
+          npm test
       - name: Build production assets
         run: node deploy/build.mjs
       - name: Set AWS credentials

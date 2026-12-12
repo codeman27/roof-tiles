@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { registerProfile } from "./identity.mjs";
+import { FriendService } from "./friend-service.mjs";
+import { GameService } from "./game-service.mjs";
+import { DICTIONARY_HASH } from "./game-history.mjs";
+import { aggregateStats, summarizeGame } from "./stats.mjs";
+
+function memoryStorage() {
+  const data = new Map();
+  return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+}
+const locks = { request: async (name, options, action) => (action ?? options)({ name }) };
+class FakeSession {
+  static sessions = [];
+  constructor(url, pubkey, { onEvent, onStatus }) {
+    Object.assign(this, { url, pubkey, onEvent, onStatus });
+    FakeSession.sessions.push(this);
+  }
+  start() { this.onStatus({ state: "ready" }); }
+  stop() {}
+  async publish(event) {
+    const recipient = event.tags.find(tag => tag[0] === "p")[1];
+    for (const session of FakeSession.sessions) {
+      if (session.url === this.url && session.pubkey === recipient) await session.onEvent(event);
+    }
+    return true;
+  }
+}
+async function player(name, suffix) {
+  const storage = memoryStorage();
+  const profile = await registerProfile(name, {
+    storage, locks, suffix: () => suffix, query: async () => false, publish: async () => true
+  });
+  const friends = new FriendService(profile, { storage, locks, Session: FakeSession, onChange: () => {} });
+  friends.start();
+  const games = new GameService(friends, { dictionary: new Set(["AT"]), dictionaryHash: DICTIONARY_HASH, onChange: () => {} });
+  return { friends, games, pubkey: profile.event.pubkey, name, code: profile.code };
+}
+
+test("accepted friends can start multiple games and play only after acceptance", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  await alice.games.requestGame(bob.pubkey);
+  await alice.games.requestGame(bob.pubkey);
+  const requests = (await bob.games.games()).games;
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[0].id, requests[1].id);
+  await assert.rejects(alice.games.commitTurn(requests[0].id, { fresh: false, action: "pass" }), /not ready/);
+  await bob.games.respondGame(requests[0].id, "accept");
+  await bob.games.respondGame(requests[1].id, "decline");
+  const before = (await alice.games.games()).games;
+  assert.deepEqual(new Set(before.map(game => game.status)), new Set(["active", "declined"]));
+  await alice.games.commitTurn(requests[0].id, { fresh: false, action: "pass" });
+  const after = (await bob.games.games()).games.find(game => game.id === requests[0].id);
+  assert.equal(after.state.turn, 2);
+  assert.equal(after.state.currentPlayer, 1);
+  await assert.rejects(alice.games.commitTurn(requests[0].id, { fresh: false, action: "pass" }), /not ready/);
+});
+
+test("a turn cannot be committed without a completed catch-up", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  await alice.games.requestGame(bob.pubkey);
+  const game = (await bob.games.games()).games[0];
+  await bob.games.respondGame(game.id, "accept");
+  for (const url of alice.friends.statuses.keys()) alice.friends.statuses.set(url, { state: "offline" });
+  await assert.rejects(alice.games.commitTurn(game.id, { fresh: false, action: "pass" }), /Check for game updates/);
+  await assert.rejects(alice.games.freshTiles(game.id), /Check for game updates/);
+});
+
+test("a stale board cannot commit or consume fresh tiles against a newer turn", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  await alice.games.requestGame(bob.pubkey);
+  const invitation = (await bob.games.games()).games[0];
+  await bob.games.respondGame(invitation.id, "accept");
+  const first = (await alice.games.games()).games[0];
+  await alice.games.commitTurn(first.id, { fresh: false, action: "pass" }, { expectedHead: first.head });
+  await bob.games.commitTurn(first.id, { fresh: false, action: "pass" });
+  await assert.rejects(alice.games.commitTurn(first.id, { fresh: false, action: "pass" },
+    { expectedHead: first.head }), /game changed/);
+  await assert.rejects(alice.games.freshTiles(first.id, { expectedHead: first.head }), /game changed/);
+  assert.equal(await alice.games.currentDraft((await alice.games.games()).games[0]), null);
+});
+
+test("fresh tiles persist locally before publication and are reused by the committed turn", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  await alice.games.requestGame(bob.pubkey);
+  const game = (await bob.games.games()).games[0];
+  await bob.games.respondGame(game.id, "accept");
+  const before = (await bob.games.games()).games[0].state;
+  const draft = await alice.games.freshTiles(game.id);
+  assert.deepEqual((await bob.games.games()).games[0].state, before);
+  const reloaded = new GameService(alice.friends, {
+    dictionary: new Set(["AT"]), dictionaryHash: DICTIONARY_HASH, onChange: () => {}
+  });
+  assert.deepEqual((await reloaded.currentDraft((await reloaded.games()).games[0])).draft, draft.draft);
+  await assert.rejects(reloaded.commitTurn(game.id, { fresh: false, action: "pass" },
+    { expectedDraftHash: null }), /changed in another tab/);
+  await assert.rejects(reloaded.commitTurn(game.id, { fresh: true, action: "pass" }), /finish appearing/);
+  await assert.rejects(reloaded.updateDrawProgress(game.id, 0, { expectedHead: "0".repeat(64) }), /changed in another tab/);
+  await reloaded.updateDrawProgress(game.id, 0, { expectedHead: draft.parentId });
+  await reloaded.commitTurn(game.id, { fresh: true, action: "pass" }, { expectedDraftHash: draft.draft.hash });
+  const remote = (await bob.games.games()).games[0].state;
+  assert.deepEqual(remote.players[0].rack, draft.draft.state.players[0].rack);
+  assert.equal(remote.freshTilesRemaining[0], 2);
+  assert.equal(await reloaded.currentDraft((await reloaded.games()).games[0]), null);
+});
+
+test("completed validated histories produce per-player statistics once", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  const everyPair = new Set();
+  for (const a of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") for (const b of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") everyPair.add(a + b);
+  alice.games.dictionary = everyPair;
+  bob.games.dictionary = everyPair;
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  await alice.games.requestGame(bob.pubkey);
+  const game = (await bob.games.games()).games[0];
+  await bob.games.respondGame(game.id, "accept");
+  const start = (await alice.games.games()).games[0].state;
+  const indices = start.players[0].rack.map((tile, index) => tile === "?" ? -1 : index).filter(index => index >= 0);
+  const placements = indices.slice(0, 2).map((rackIndex, offset) => ({
+    index: 112 + offset, rackIndex, letter: start.players[0].rack[rackIndex]
+  }));
+  await alice.games.commitTurn(game.id, { fresh: false, action: "play", placements });
+  for (let turn = 0; turn < 6; turn++) {
+    await (turn % 2 ? alice : bob).games.commitTurn(game.id, { fresh: false, action: "pass" });
+  }
+  const completed = (await alice.games.games()).games[0];
+  assert.equal(completed.status, "finished");
+  const record = summarizeGame(completed, alice.pubkey);
+  assert.equal(record.words.length, 1);
+  assert.equal(record.words[0], placements.map(tile => tile.letter).join(""));
+  assert.ok(record.bestPlay.score > 0);
+  assert.equal(aggregateStats([record, record]).overall.played, 1);
+});

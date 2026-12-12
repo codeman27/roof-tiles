@@ -1,5 +1,18 @@
 import { BOARD_SIZE, FRESH_TILES_PER_GAME, POINTS, getBoardSize, getPremiums, getFreshTilesRemaining, createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, wordsAt } from "./engine.mjs";
 import { findDefinitions, findWiktionaryDefinitions } from "./definitions.mjs";
+import { checkRelay } from "./relay-check.mjs";
+import { PROFILE_KEY, PROFILE_RELAYS, readProfile, registerProfile, normalizeFriendCode, findFriend, publicKeyCode, verifyFriendKey } from "./identity.mjs";
+import { FriendService } from "./friend-service.mjs";
+import { GameService } from "./game-service.mjs";
+import { DICTIONARY_HASH, hashDictionary } from "./game-history.mjs";
+import { messageSent, readOutbox } from "./outbox.mjs";
+import { openMessage, privateKeyBytes } from "./messaging.mjs";
+import { mergeSummaries, statsForGames, summarizeGame } from "./stats.mjs";
+import { readSummaries, saveSummaries } from "./stats-store.mjs";
+import { decryptBackup, encryptBackup, snapshotAccountSafely } from "./backup.mjs";
+import { openAccountSession, restoreWithSession } from "./account-session.mjs";
+import QRCode from "qrcode";
+import { PAIRING_KIND, createPairingOffer, createPairingJoin, pairingTranscript, createPairingApproval, openPairingApproval } from "./pairing.mjs";
 
 const $ = id => document.getElementById(id);
 const boardViewport = document.querySelector(".board-viewport");
@@ -18,6 +31,13 @@ const SAVE_KEY = "wordwell-local-v1";
 let state = null;
 let games = [];
 let selectedGameId = null;
+let onlineGame = null;
+let onlineReady = false;
+let onlineBoardVersion = 0;
+let onlineBoardLoading = false;
+let onlineBoardError = "";
+let onlineBoardNotice = "";
+let onlineDraftHash = null;
 let saveBlocked = false;
 let dictionary = null;
 let definitions = null;
@@ -47,7 +67,7 @@ const RULES = [
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
-  ["Keep your letters private", "Completed turns are saved in this browser; unplayed tiles are not. Going home or switching apps hides letters and recalls unplayed tiles. Pass-screen privacy hides letters from casual view, not from someone inspecting the browser’s saved data."],
+  ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."],
   ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. Tap a played tile to look up offline definitions from Open English WordNet and Wiktionary. Some playable words have no definition. This is not an official Scrabble list; names and one-letter words are not supported."]
 ];
 
@@ -58,65 +78,30 @@ function reportError(message, source = "general") {
 }
 
 function readSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch {}
   pendingDraws = [0, 0];
   games = [];
   selectedGameId = null;
   saveBlocked = false;
-  try {
-    const saved = localStorage.getItem(SAVE_KEY);
-    if (!saved) return null;
-    const envelope = JSON.parse(saved);
-    if (envelope.version === 1) {
-      games = [{ id: 1, state: envelope.state, pendingDraws: envelope.pendingDraws === undefined ? [0, 0] : envelope.pendingDraws }];
-      selectedGameId = 1;
-    } else if (envelope.version === 2 && Array.isArray(envelope.games)) {
-      games = envelope.games;
-      selectedGameId = envelope.selectedGameId;
-    } else {
-      throw new Error("The saved game has an unsupported or damaged format.");
-    }
-    const ids = new Set();
-    for (const game of games) {
-      if (!game || !Number.isSafeInteger(game.id) || game.id < 1 || ids.has(game.id) || !isValidState(game.state)) {
-        throw new Error("The saved game has an unsupported or damaged format.");
-      }
-      ids.add(game.id);
-      if (!Array.isArray(game.pendingDraws) || game.pendingDraws.length !== 2
-        || !game.pendingDraws.every((count, index) => Number.isInteger(count)
-          && count >= 0 && count <= game.state.players[index].rack.length)) {
-        throw new Error("The saved tile draw has an unsupported or damaged format.");
-      }
-    }
-    const selectedGame = games.find(game => game.id === selectedGameId);
-    if ((games.length && !selectedGame) || (!games.length && selectedGameId !== null)) {
-      throw new Error("The selected game has an unsupported or damaged format.");
-    }
-    if (!selectedGame) return null;
-    pendingDraws = [...selectedGame.pendingDraws];
-    return selectedGame.state;
-  } catch (error) {
-    games = [];
-    selectedGameId = null;
-    saveBlocked = true;
-    reportError(`Your saved games could not be opened: ${error.message} Your saved data has not been replaced.`);
-    return null;
-  }
+  return null;
 }
 
 function save() {
-  if (saveBlocked) return false;
-  const game = games.find(item => item.id === selectedGameId);
-  if (game) {
-    game.state = state;
-    game.pendingDraws = [...pendingDraws];
-  }
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: 2, games, selectedGameId }));
-    return true;
-  } catch (error) {
-    reportError(`This game could not be saved: ${error.message} You can keep playing, but reloading may lose progress.`);
-    return false;
-  }
+  return true;
+}
+
+function onlineIsTurn() {
+  return Boolean(onlineGame && state && gameService
+    && onlineGame.players[state.currentPlayer] === gameService.friends.owner);
+}
+
+function onlineCanEdit() {
+  return !onlineGame || (onlineGame.status === "active" && onlineIsTurn()
+    && !onlineBoardLoading && !onlineBoardError && !onlineBusy.has(`board:${onlineGame.id}`));
+}
+
+function onlineCanAct() {
+  return onlineCanEdit() && (!onlineGame || onlineReady);
 }
 
 function clearDraft() {
@@ -147,7 +132,7 @@ function showScreen(name) {
   activeScreen = name;
   document.body.classList.toggle("board-screen", name === "board");
   document.body.classList.toggle("playing-board", name === "board" && !$("game-content").hidden);
-  ["home", "games", "board", "friends"].forEach(screen => {
+  ["home", "games", "board", "friends", "stats"].forEach(screen => {
     $(`screen-${screen}`).hidden = screen !== name;
   });
   document.querySelectorAll("[data-screen]").forEach(button => {
@@ -158,9 +143,10 @@ function showScreen(name) {
 }
 
 function updateMenu() {
-  $("game-turn-actions").hidden = activeScreen !== "board" || !state || locked || state.over;
+  $("game-turn-actions").hidden = activeScreen !== "board" || !state || locked || state.over
+    || (onlineGame && !onlineIsTurn());
   $("game-details").disabled = !state;
-  $("new-game").disabled = saveBlocked;
+  if ($("new-game")) $("new-game").disabled = true;
 }
 
 document.querySelectorAll("[data-screen], [data-goto]").forEach(button => {
@@ -181,13 +167,9 @@ function openNewGame() {
   $("names-error").hidden = true;
   $("new-game-dialog").showModal();
 }
-$("new-game").addEventListener("click", openNewGame);
-$("home-play").addEventListener("click", () => {
-  if (games.length > 1) showScreen("games");
-  else if (state) showScreen("board");
-  else openNewGame();
-});
-$("new-game-form").addEventListener("submit", event => {
+$("new-game")?.addEventListener("click", openNewGame);
+$("home-play").addEventListener("click", () => showScreen("games"));
+$("new-game-form")?.addEventListener("submit", event => {
   event.preventDefault();
   const names = [$("player-one").value.trim(), $("player-two").value.trim()];
   if (names.some(name => !name) || names[0].toLowerCase() === names[1].toLowerCase()) {
@@ -196,6 +178,8 @@ $("new-game-form").addEventListener("submit", event => {
     return;
   }
   hideLetters();
+  onlineGame = null;
+  onlineBoardVersion++;
   state = createGame(names);
   pendingDraws = [7, 7];
   selectedGameId = games.reduce((max, game) => Math.max(max, game.id), 0) + 1;
@@ -251,35 +235,25 @@ $("rules-next").addEventListener("click", () => {
 });
 
 function renderHome() {
-  const multiple = games.length > 1;
-  $("home-turn").textContent = multiple ? `${games.length} local games` : state ? (state.over ? "Game complete" : `${state.players[state.currentPlayer].name}’s turn`) : "Make yourself at home";
+  const active = statsGames.filter(game => game.status === "active");
+  const own = active.filter(game => game.players[game.state.currentPlayer] === friendService?.owner);
+  const pending = statsGames.filter(game => game.status === "pending");
+  const attention = statsGames.filter(game => ["not-sent", "incomplete", "invalid", "conflict", "incompatible"].includes(game.status));
+  const count = active.length + pending.length;
+  $("home-turn").textContent = attention.length ? `${attention.length} ${attention.length === 1 ? "game needs" : "games need"} attention`
+    : own.length ? `${own.length} ${own.length === 1 ? "game needs" : "games need"} your turn`
+    : pending.length ? `${pending.length} ${pending.length === 1 ? "invitation" : "invitations"} pending`
+      : active.length ? "Waiting for a friend" : "Make yourself at home";
   $("home-turn").title = $("home-turn").textContent;
-  $("ready-heading").textContent = multiple ? "Your local games" : state ? (state.over ? "A game well played" : "Your local game") : "A word with a friend";
-  $("home-scores").replaceChildren();
-  if (multiple) {
-    $("home-scores").textContent = "Pick up where you left off.";
-  } else if (state) {
-    state.players.forEach(player => {
-      const span = document.createElement("span");
-      const name = document.createElement("span");
-      name.className = "home-player-name";
-      name.textContent = player.name;
-      name.title = player.name;
-      const score = document.createElement("strong");
-      score.textContent = player.score;
-      span.append(name, score);
-      $("home-scores").append(span);
-    });
-  } else {
-    $("home-scores").textContent = "Ready when you are.";
-  }
-  $("home-play").textContent = multiple ? "View your games →" : state ? (state.over ? "View finished game →" : "Continue local game →") : "Start a local game →";
-  $("home-play").disabled = saveBlocked && !state;
-  document.querySelector(".home-games-link").hidden = multiple;
+  $("ready-heading").textContent = "A word with a friend";
+  $("home-scores").textContent = count ? "Pick up where you left off." : "Ready when you are.";
+  $("home-play").textContent = count || statsGames.length ? "View your games →" : "Start a game →";
+  $("home-play").disabled = false;
 }
 
 function renderGames() {
   const list = $("games-list");
+  if (!list) return;
   list.replaceChildren();
   $("games-empty").hidden = games.length > 0;
   games.forEach(game => {
@@ -294,6 +268,8 @@ function renderGames() {
     button.append(title, details);
     button.addEventListener("click", () => {
       hideLetters();
+      onlineGame = null;
+      onlineBoardVersion++;
       selectedGameId = game.id;
       state = game.state;
       pendingDraws = [...game.pendingDraws];
@@ -309,8 +285,8 @@ function renderGames() {
 function render() {
   renderHome();
   renderGames();
-  const needsHandoff = !state || (locked && !state.over);
-  $("handoff").hidden = !needsHandoff;
+  const needsHandoff = !state || (!onlineGame && locked && !state.over);
+  if ($("handoff")) $("handoff").hidden = !needsHandoff;
   $("game-content").hidden = needsHandoff;
   document.body.classList.toggle("playing-board", activeScreen === "board" && !needsHandoff);
   updateMenu();
@@ -319,15 +295,27 @@ function render() {
   updateFreshTilesControl();
   $("rack").replaceChildren();
   $("board").replaceChildren();
-  $("game-result").hidden = !state?.over;
+  $("game-result").hidden = !state?.over || Boolean(onlineGame && onlineGame.status !== "finished");
+  $("board-mode").textContent = onlineGame ? "PLAYING WITH FRIENDS" : "PASS & PLAY";
+  $("online-board-status").hidden = !onlineGame;
+  $("online-board-retry").hidden = !onlineGame || !onlineBoardError;
+  if ($("reveal-rack")) $("reveal-rack").disabled = Boolean(onlineGame && (onlineBoardLoading || onlineBoardError));
+  if (onlineGame) {
+    $("online-board-status").textContent = onlineBoardError || onlineGame.issue || (onlineBoardLoading ? "Opening your saved turn…"
+      : onlineBusy.has(`board:${onlineGame.id}`)
+      ? "Saving and sending your turn…"
+      : onlineGame.status === "finished" ? "Game complete."
+        : !onlineReady ? "Checking for updates. You can arrange letters, but sending requires a connection."
+          : onlineBoardNotice || (onlineIsTurn() ? "Your turn." : "Waiting for your friend."));
+  }
   if (needsHandoff) $("move-preview").textContent = "";
   if (!state) return;
   const current = state.players[state.currentPlayer];
   $("board-heading").textContent = `${state.players[0].name} & ${state.players[1].name}`;
   $("game-subtitle").textContent = state.over ? "A little word time, well spent." : `Turn ${state.turn} · ${current.name}’s word time`;
-  $("handoff-heading").textContent = `Pass the device to ${current.name}.`;
-  $("handoff-description").textContent = "Your letters stay hidden until you’re ready.";
-  $("reveal-rack").textContent = "Show my letters";
+  if ($("handoff-heading")) $("handoff-heading").textContent = onlineGame ? "Ready for your turn?" : `Pass the device to ${current.name}.`;
+  if ($("handoff-description")) $("handoff-description").textContent = onlineGame ? "Only completed turns are sent; unplayed placements stay here." : "Your letters stay hidden until you’re ready.";
+  if ($("reveal-rack")) $("reveal-rack").textContent = "Show my letters";
   $("last-move").textContent = state.lastMove;
   renderBagCount();
   if (needsHandoff) return;
@@ -338,7 +326,8 @@ function render() {
     const label = document.createElement("span");
     label.textContent = player.name;
     const turn = document.createElement("small");
-    turn.textContent = state.over ? "Final score" : (index === state.currentPlayer ? "Your turn" : "Next turn");
+    turn.textContent = state.over ? (onlineGame && onlineGame.status !== "finished" ? "Unconfirmed score" : "Final score") : (index === state.currentPlayer
+      ? (onlineGame && !onlineIsTurn() ? "Their turn" : "Your turn") : "Next turn");
     label.append(turn);
     const score = document.createElement("strong");
     score.textContent = player.score;
@@ -358,7 +347,7 @@ function render() {
     $("player-scores").append(card);
   });
   $("last-move").textContent = state.lastMove;
-  $("rack-section").hidden = state.over;
+  $("rack-section").hidden = state.over || Boolean(onlineGame && (!onlineIsTurn() || locked || onlineBoardLoading || onlineBoardError));
   if (state.over) {
     const [a, b] = state.players;
     $("game-result").textContent = a.score === b.score
@@ -366,7 +355,7 @@ function render() {
       : `${a.score > b.score ? a.name : b.name} wins, ${Math.max(a.score, b.score)} to ${Math.min(a.score, b.score)}. ${state.lastMove}`;
   }
   renderBoard();
-  if (!state.over) renderRack();
+  if (!state.over && (!onlineGame || (onlineIsTurn() && !locked && !onlineBoardLoading && !onlineBoardError))) renderRack();
 }
 
 function renderBoard() {
@@ -454,6 +443,7 @@ function renderRack() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "rack-tile";
+    button.disabled = !onlineCanEdit();
     button.dataset.rackIndex = rackIndex;
     button.setAttribute("aria-label", `${letter === "?" ? "Blank" : letter}, ${POINTS[letter]} points`);
     button.setAttribute("aria-pressed", String(exchanging ? exchangeSelection.has(rackIndex) : selected === rackIndex));
@@ -481,8 +471,8 @@ function renderRack() {
   $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[state.currentPlayer].name}’s letters`;
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
   $("undo-letter").disabled = exchanging || drawing || !placements.length;
-  $("pass-turn").disabled = exchanging || drawing;
-  $("swap-tiles").disabled = drawing;
+  $("pass-turn").disabled = exchanging || drawing || !onlineCanAct();
+  $("swap-tiles").disabled = drawing || !onlineCanAct();
   updateFreshTilesControl();
   updatePreview();
 }
@@ -492,7 +482,7 @@ function updateFreshTilesControl() {
   const remaining = state ? getFreshTilesRemaining(state) : FRESH_TILES_PER_GAME;
   const exhausted = remaining === 0;
   const tooFew = state && state.bag.length + state.players[state.currentPlayer].rack.length < 7;
-  $("fresh-tiles").disabled = !state || locked || state.over || drawingTiles() || exchanging;
+  $("fresh-tiles").disabled = !state || locked || state.over || drawingTiles() || exchanging || !onlineCanAct();
   $("fresh-tiles").setAttribute("aria-disabled", String(exhausted || used || Boolean(tooFew)));
   $("fresh-tiles").classList.toggle("exhausted", exhausted);
   $("fresh-tiles-count").textContent = remaining;
@@ -569,7 +559,7 @@ function updatePreview() {
     anchor.append(badge);
   }
   $("play-word").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
-  $("play-word").disabled = drawingTiles() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
+  $("play-word").disabled = drawingTiles() || !onlineCanAct() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
 }
 
 function announce(message, visible = false) {
@@ -658,7 +648,7 @@ document.addEventListener("pointerdown", event => {
   suppressTileClick = false;
   suppressBoardClick = false;
   const source = event.target.closest(".rack-tile, .board-cell.draft");
-  if (!source || !event.isPrimary || event.button !== 0 || !state || locked || state.over || exchanging || document.querySelector("dialog[open]")) return;
+  if (!source || !event.isPrimary || event.button !== 0 || !state || locked || state.over || exchanging || !onlineCanEdit() || document.querySelector("dialog[open]")) return;
   const originIndex = source.classList.contains("draft") ? Number(source.dataset.index) : null;
   const rackIndex = originIndex === null ? Number(source.dataset.rackIndex)
     : placements.find(tile => tile.index === originIndex).rackIndex;
@@ -804,7 +794,7 @@ $("board").addEventListener("click", event => {
     showWordOptions(index);
     return;
   }
-  if (state.over) return;
+  if (state.over || !onlineCanEdit()) return;
   if (exchanging) {
     announce("Cancel the exchange before placing letters.", true);
     return;
@@ -962,13 +952,17 @@ function commit(nextState, drawnCount = 0) {
   else $("board-heading").focus();
 }
 $("play-word").addEventListener("click", () => {
+  if (!onlineCanAct()) return;
   if (exchanging) return exchangeAction();
   const result = evaluateMove(state, placements, dictionary);
   if (!result.valid) {
     announce(result.error, true);
     return;
   }
+  const action = { action: "play", fresh: Boolean(state.freshTilesUsed), placements: placements.map(tile => ({ ...tile })) };
+  const head = onlineGame?.head;
   askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and hides your letters.`, "Play word", () => {
+    if (onlineGame) return commitOnlineTurn(action, head);
     const drawnCount = Math.min(7 - state.players[state.currentPlayer].rack.length + placements.length, state.bag.length);
     commit(playMove(state, placements, dictionary), drawnCount);
   });
@@ -981,12 +975,12 @@ function askConfirmation(heading, description, label, action, available = true) 
   confirmAction = action;
   $("confirm-dialog").showModal();
 }
-$("confirm-action").addEventListener("click", () => {
+$("confirm-action").addEventListener("click", async () => {
   const action = confirmAction;
   $("confirm-dialog").close();
   if (!action) return;
   try {
-    action();
+    await action();
   } catch (error) {
     reportError(`That turn could not be completed: ${error.message}`);
   }
@@ -995,9 +989,15 @@ $("confirm-dialog").addEventListener("close", () => {
   if (!$("confirm-dialog").open) confirmAction = null;
 });
 $("pass-turn").addEventListener("click", () => {
-  askConfirmation("Pass this turn?", "This ends your turn. Any unplayed letters return to your rack, and your letters will be hidden for the next person.", "Pass turn", () => commit(passTurn(state)));
+  if (!onlineCanAct()) return;
+  const head = onlineGame?.head;
+  const action = { action: "pass", fresh: Boolean(state.freshTilesUsed) };
+  askConfirmation("Pass this turn?", onlineGame ? "This ends your turn and sends it to your friend."
+    : "This ends your turn. Any unplayed letters return to your rack, and your letters will be hidden for the next person.",
+  "Pass turn", () => onlineGame ? commitOnlineTurn(action, head) : commit(passTurn(state)));
 });
 function exchangeAction() {
+  if (!onlineCanAct()) return;
   if (state.bag.length < 7) {
     askConfirmation("Exchange unavailable", "You need at least seven letters in the bag to exchange.", "Choose letters", null, false);
     return;
@@ -1014,17 +1014,24 @@ function exchangeAction() {
   } else if (!exchangeSelection.size) {
     announce("Select at least one letter to exchange, or cancel.", true);
   } else {
-    askConfirmation(`Exchange ${exchangeSelection.size} letters?`, "You’ll draw fresh letters. This uses your turn.", "Exchange letters", () => commit(exchangeTiles(state, [...exchangeSelection]), exchangeSelection.size));
+    const indices = [...exchangeSelection];
+    const head = onlineGame?.head;
+    const action = { action: "exchange", fresh: Boolean(state.freshTilesUsed), rackIndices: indices };
+    askConfirmation(`Exchange ${indices.length} letters?`, "You’ll draw fresh letters. This uses your turn.",
+      "Exchange letters", () => onlineGame ? commitOnlineTurn(action, head) : commit(exchangeTiles(state, indices), indices.length));
   }
 }
 $("swap-tiles").addEventListener("click", exchangeAction);
 $("fresh-tiles").addEventListener("click", () => {
+  if (!onlineCanAct()) return;
   if (!getFreshTilesRemaining(state) || state.freshTilesUsed || state.bag.length + state.players[state.currentPlayer].rack.length < 7) {
     askConfirmation("Fresh tiles unavailable", $("fresh-tiles-help").textContent, "Draw fresh tiles", null, false);
     return;
   }
   const remaining = getFreshTilesRemaining(state);
+  const head = onlineGame?.head;
   askConfirmation("Draw fresh tiles?", `All your letters, including any on the board, return to the bag before you draw seven. Some may come back. Your turn continues. You have ${remaining} Fresh tiles ${remaining === 1 ? "use" : "uses"} left, including this one.`, "Draw fresh tiles", () => {
+    if (onlineGame) return drawOnlineFreshTiles(head);
     const next = redrawTiles(state);
     clearDraft();
     state = next;
@@ -1035,7 +1042,7 @@ $("fresh-tiles").addEventListener("click", () => {
     if (!drawingTiles()) announce("Your fresh letters are ready.");
   });
 });
-$("reveal-rack").addEventListener("click", () => {
+$("reveal-rack")?.addEventListener("click", () => {
   if (!state) return openNewGame();
   locked = false;
   render();
@@ -1045,13 +1052,11 @@ $("reveal-rack").addEventListener("click", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && state && !state.over) hideLetters();
-});
-window.addEventListener("storage", event => {
-  if (event.key !== SAVE_KEY && event.key !== null) return;
-  state = readSave();
-  if (state) focusedCell = Math.floor(state.board.length / 2);
-  hideLetters();
-  if (!saveBlocked) reportError("The saved games changed in another tab. This tab has refreshed them and hidden the letters. Use one tab at a time.");
+  else if (!document.hidden && activeScreen === "board" && onlineGame && onlineIsTurn()
+    && !onlineBoardLoading && !onlineBoardError) {
+    locked = false;
+    render();
+  }
 });
 
 async function loadDictionary() {
@@ -1061,13 +1066,16 @@ async function loadDictionary() {
   try {
     const response = await fetch("./data/words.txt");
     if (!response.ok) throw new Error(`Dictionary request failed (${response.status}).`);
-    const words = (await response.text()).split(/\r?\n/).filter(word => /^[a-z]{2,15}$/.test(word));
+    const text = await response.text();
+    const words = text.split(/\r?\n/).filter(word => /^[a-z]{2,15}$/.test(word));
     if (words.length < 100000 || !words.includes("cat")) throw new Error("The dictionary file is incomplete.");
     dictionary = new Set(words.map(word => word.toUpperCase()));
+    dictionaryHash = globalThis.crypto?.subtle ? await hashDictionary(text) : "";
     $("dictionary-status").classList.add("ready");
     $("dictionary-status").textContent = "English dictionary ready.";
     if ($("app-error").dataset.source === "dictionary") $("app-error").hidden = true;
     if (state && !locked && !state.over) updatePreview();
+    syncGameService();
   } catch (error) {
     $("dictionary-status").textContent = `Dictionary unavailable: ${error.message}`;
     $("dictionary-retry").hidden = false;
@@ -1076,41 +1084,1250 @@ async function loadDictionary() {
 }
 $("dictionary-retry").addEventListener("click", loadDictionary);
 
-[
-  { name: "Rose", code: "MOSS-1234", avatar: "avatar-rose" },
-  { name: "Jamie", code: "LAKE-7788", avatar: "avatar-blue" },
-  { name: "Pat", code: "PINE-0456", avatar: "avatar-sam" }
-].forEach(friend => {
-  const item = document.createElement("li");
-  const avatar = document.createElement("span");
-  avatar.className = `avatar ${friend.avatar}`;
-  avatar.textContent = friend.name[0];
-  avatar.setAttribute("aria-hidden", "true");
-  const details = document.createElement("div");
-  details.className = "friend-details";
-  const name = document.createElement("strong");
-  name.textContent = friend.name;
-  const code = document.createElement("span");
-  code.textContent = friend.code;
-  details.append(name, code);
-  item.append(avatar, details);
-  $("friends-list").append(item);
+let friendService = null;
+let gameService = null;
+let dictionaryHash = "";
+let socialNotice = "";
+let socialListKey = "";
+let onlineNotice = "";
+let onlineRenderVersion = 0;
+let onlineListKey = "";
+const onlineBusy = new Set();
+let statsGames = [];
+let statsHistoryReady = false;
+let statsError = "";
+let statsVersion = 0;
+
+function recordLabel(record) {
+  const percentage = record.winPercentage === null ? "—" : `${Math.round(record.winPercentage * 10) / 10}%`;
+  return `${record.wins} wins · ${record.losses} losses · ${record.ties} ties · ${record.played} played · ${percentage} wins · ${record.winLossRatio ?? "—"} win/loss`;
+}
+
+function renderStats() {
+  const status = $("stats-status");
+  $("stats-content").hidden = true;
+  $("stats-empty").hidden = true;
+  if (!friendService) {
+    status.textContent = "Create your name to start keeping a private record.";
+    return;
+  }
+  try {
+    const records = readSummaries(friendService.secret, friendService.storage);
+    const { stats, excluded, unavailable } = statsForGames(records, statsGames, friendService.owner);
+    const friends = friendService.state().friends;
+    const friendName = peer => friends.find(friend => friend.pubkey === peer)?.name ?? "Friend unavailable";
+    const notices = [
+      statsError,
+      excluded ? `${excluded} saved ${excluded === 1 ? "result needs" : "results need"} attention and ${excluded === 1 ? "is" : "are"} excluded.` : "",
+      unavailable ? "Some game history is unavailable; saved results are included." : "",
+      !statsHistoryReady ? "Still checking game history; these stats may be incomplete." : ""
+    ];
+    status.textContent = notices.filter(Boolean).join(" ") || "Only completed online games are counted.";
+    if (!stats.overall.played) {
+      $("stats-empty").hidden = false;
+      return;
+    }
+    $("stats-content").hidden = false;
+    $("stats-overall").textContent = recordLabel(stats.overall);
+    $("stats-friends").replaceChildren();
+    for (const record of stats.friends) {
+      const item = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = friendName(record.peer);
+      const detail = document.createElement("p");
+      detail.textContent = recordLabel(record);
+      item.append(name);
+      const friend = friends.find(person => person.pubkey === record.peer);
+      if (friend) item.append(friendInfo(friend));
+      item.append(detail);
+      $("stats-friends").append(item);
+    }
+    const bestGame = stats.bestGame
+      ? `${stats.bestGame.score}–${stats.bestGame.opponentScore} with ${friendName(stats.bestGame.peer)}` : "—";
+    const bestPlay = stats.bestPlay ? `${stats.bestPlay.words.join(" + ")} · ${stats.bestPlay.score} points` : "—";
+    const longestWord = stats.longestWord ? `${stats.longestWord.word} · ${stats.longestWord.word.length} letters` : "—";
+    const values = [
+      ["Best game", bestGame], ["Average score", stats.averageScore === null ? "—" : stats.averageScore.toFixed(1)],
+      ["Best play", bestPlay], ["Longest word", longestWord], ["Seven-letter plays", stats.sevenLetterPlays],
+      ["Words played", stats.wordsPlayed], ["Different words", stats.uniqueWords], ["Total points", stats.totalPoints]
+    ];
+    $("stats-bests").replaceChildren();
+    for (const [label, value] of values) {
+      const term = document.createElement("dt");
+      const detail = document.createElement("dd");
+      term.textContent = label;
+      detail.textContent = String(value);
+      $("stats-bests").append(term, detail);
+    }
+  } catch (error) {
+    status.textContent = `Couldn’t open your statistics: ${error.message}`;
+  }
+}
+
+async function updateStats(service, result) {
+  const version = ++statsVersion;
+  statsGames = result.games;
+  statsHistoryReady = onlineConnectionReady(result);
+  renderHome();
+  try {
+    const completed = result.games.filter(game => game.status === "finished")
+      .map(game => summarizeGame(game, service.friends.owner));
+    const existing = readSummaries(service.friends.secret, service.friends.storage);
+    const merged = mergeSummaries(existing, completed);
+    if (merged.length !== existing.length) {
+      await saveSummaries(service.friends.secret, completed, {
+        storage: service.friends.storage, locks: service.friends.locks
+      });
+    }
+    if (version !== statsVersion || service !== gameService) return;
+    statsError = "";
+  } catch (error) {
+    if (version !== statsVersion || service !== gameService) return;
+    statsError = `Couldn’t save completed-game statistics: ${error.message}`;
+  }
+  renderStats();
+}
+
+function onlineConnectionReady(result) {
+  return !result.incomplete && result.statuses.some(status => status.state === "ready");
+}
+
+async function applyOnlineBoard(game, result, force = false) {
+  if (!onlineGame || onlineGame.id !== game.id || !gameService) return;
+  const service = gameService;
+  const changed = onlineGame.head !== game.head;
+  const oldStatus = onlineGame.status;
+  const previousReady = onlineReady;
+  onlineGame = game;
+  onlineReady = onlineConnectionReady(result);
+  if (!changed && !force) {
+    if (oldStatus !== game.status || previousReady !== onlineReady) render();
+    return;
+  }
+  const version = ++onlineBoardVersion;
+  if (changed) {
+    clearDraft();
+    $("confirm-dialog").close();
+    $("blank-dialog").close();
+    onlineBoardNotice = "The game was updated. Review the board before playing.";
+    locked = true;
+  }
+  state = game.state;
+  pendingDraws = [0, 0];
+  onlineDraftHash = null;
+  onlineBoardLoading = true;
+  onlineBoardError = "";
+  render();
+  try {
+    if (game.status === "active" && game.players[game.state.currentPlayer] === service.friends.owner) {
+      const saved = await service.currentDraft(game);
+      if (saved?.pendingDraws) {
+        await service.updateDrawProgress(game.id, 0, { expectedHead: game.head });
+      }
+      if (version !== onlineBoardVersion || service !== gameService || onlineGame?.head !== game.head) return;
+      if (saved) {
+        state = saved.draft.state;
+        onlineDraftHash = saved.draft.hash;
+      }
+    }
+    if (version !== onlineBoardVersion || service !== gameService || onlineGame?.head !== game.head) return;
+    onlineBoardLoading = false;
+    if (!document.hidden && activeScreen === "board" && onlineIsTurn()) locked = false;
+    render();
+  } catch (error) {
+    if (version !== onlineBoardVersion || service !== gameService || onlineGame?.head !== game.head) return;
+    onlineBoardLoading = false;
+    onlineBoardError = `Couldn’t open this turn: ${error.message}`;
+    render();
+  }
+}
+
+async function openOnlineBoard(game, result) {
+  hideLetters();
+  onlineGame = game;
+  onlineReady = onlineConnectionReady(result);
+  onlineBoardNotice = "";
+  onlineBoardError = "";
+  onlineBoardLoading = true;
+  state = game.state;
+  pendingDraws = [0, 0];
+  focusedCell = Math.floor(state.board.length / 2);
+  render();
+  showScreen("board");
+  await applyOnlineBoard(game, result, true);
+}
+
+async function commitOnlineTurn(action, expectedHead) {
+  const service = gameService;
+  const game = onlineGame;
+  if (!service || !game || !onlineCanAct() || game.head !== expectedHead) {
+    throw new Error("The game changed. Review the board before trying again.");
+  }
+  const key = `board:${game.id}`;
+  onlineBusy.add(key);
+  onlineBoardNotice = "";
+  render();
+  try {
+    const result = await service.commitTurn(game.id, action, { expectedHead, expectedDraftHash: onlineDraftHash });
+    if (onlineGame?.id === game.id && service === gameService) {
+      clearDraft();
+      locked = true;
+      onlineBoardNotice = messageSent(result.item) ? "Turn sent." : "Turn saved but not sent. Retry from Your games.";
+    }
+  } catch (error) {
+    if (onlineGame?.id === game.id && service === gameService) {
+      onlineBoardError = `Couldn’t complete this turn: ${error.message}`;
+    }
+    throw error;
+  } finally {
+    onlineBusy.delete(key);
+    if (onlineGame?.id === game.id) render();
+    scheduleOnlineGames();
+  }
+}
+
+async function drawOnlineFreshTiles(expectedHead) {
+  const service = gameService;
+  const game = onlineGame;
+  if (!service || !game || !onlineCanAct() || game.head !== expectedHead) {
+    throw new Error("The game changed. Review the board before trying again.");
+  }
+  const key = `board:${game.id}`;
+  onlineBusy.add(key);
+  render();
+  try {
+    await service.freshTiles(game.id, { expectedHead });
+    if (onlineGame?.id === game.id && service === gameService) {
+      clearDraft();
+      const result = await service.games();
+      const current = result.games.find(item => item.id === game.id);
+      if (!current) throw new Error("The game is no longer available.");
+      await applyOnlineBoard(current, result, true);
+    }
+  } finally {
+    onlineBusy.delete(key);
+    if (onlineGame?.id === game.id) render();
+    scheduleOnlineGames();
+  }
+}
+
+$("online-board-retry").addEventListener("click", async () => {
+  const service = gameService;
+  const id = onlineGame?.id;
+  if (!service || !id) return;
+  try {
+    const result = await service.games();
+    const game = result.games.find(item => item.id === id);
+    if (!game) throw new Error("This game is no longer available.");
+    await applyOnlineBoard(game, result, true);
+  } catch (error) {
+    onlineBoardError = `Couldn’t open this turn: ${error.message}`;
+    render();
+  }
 });
-$("invite-form").addEventListener("submit", event => {
+
+function syncGameService() {
+  const previous = gameService;
+  if (!friendService || !dictionary || dictionaryHash !== DICTIONARY_HASH) {
+    gameService = null;
+  } else if (gameService?.friends !== friendService || gameService.dictionary !== dictionary) {
+    gameService = new GameService(friendService, {
+      dictionary, dictionaryHash, onChange: scheduleOnlineGames
+    });
+  }
+  if (onlineGame && (!gameService || !onlineGame.players.includes(gameService.friends.owner))) {
+    onlineBoardVersion++;
+    onlineGame = null;
+    state = null;
+    pendingDraws = [0, 0];
+    hideLetters();
+    if (!accountTransition) reportError("Your account changed. Open your games again.");
+  }
+  if (previous !== gameService) {
+    statsVersion++;
+    statsGames = [];
+    statsHistoryReady = false;
+    statsError = "";
+    renderHome();
+  }
+  renderStats();
+  scheduleOnlineGames();
+}
+
+function scheduleOnlineGames() {
+  const version = ++onlineRenderVersion;
+  queueMicrotask(() => renderOnlineGames(version));
+}
+
+async function onlineAction(key, action) {
+  if (onlineBusy.has(key)) return;
+  onlineBusy.add(key);
+  onlineNotice = "Sending…";
+  scheduleOnlineGames();
+  try {
+    const result = await action();
+    onlineNotice = messageSent(result.item)
+      ? (result.errors.length ? "Sent. One connection still needs to catch up." : "Sent.")
+      : "Not sent yet. Reconnect and retry.";
+  } catch (error) {
+    onlineNotice = error.message;
+  } finally {
+    onlineBusy.delete(key);
+    scheduleOnlineGames();
+  }
+}
+
+function onlineButton(label, key, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-secondary";
+  button.textContent = label;
+  button.disabled = onlineBusy.has(key);
+  button.addEventListener("click", () => onlineAction(key, action));
+  return button;
+}
+
+function updateOnlineFriendInfo() {
+  const friend = gameService?.friends.state().friends.find(person => person.pubkey === $("online-game-friend").value);
+  $("online-game-friend-info").hidden = !friend;
+  $("online-game-friend-code").textContent = friend ? `Friend code: ${friend.code}` : "";
+}
+
+async function renderOnlineGames(version) {
+  const service = gameService;
+  const status = $("online-games-status");
+  const select = $("online-game-friend");
+  if (!service) {
+    select.replaceChildren(new Option("Choose a friend", ""));
+    delete select.dataset.optionsKey;
+    $("online-game-friend-info").hidden = true;
+    $("online-game-send").disabled = true;
+    $("online-games-list").replaceChildren();
+    onlineListKey = "";
+    status.textContent = !globalThis.crypto?.subtle ? "Online games need a secure HTTPS connection."
+      : !friendService ? "Create your name and add a friend to send a game request."
+        : !dictionary ? "Waiting for the dictionary."
+        : "Online games are unavailable because the dictionary version does not match.";
+    return;
+  }
+  try {
+    const friends = service.friends.state().friends;
+    const result = await service.games();
+    if (version !== onlineRenderVersion || service !== gameService) return;
+    updateStats(service, result);
+    if (onlineGame) {
+      const current = result.games.find(game => game.id === onlineGame.id);
+      if (current?.state && current.head) {
+        applyOnlineBoard(current, result).catch(error => {
+          if (service !== gameService || onlineGame?.id !== current.id) return;
+          onlineReady = false;
+          onlineBoardError = `Couldn’t update this game: ${error.message}`;
+          render();
+        });
+      } else {
+        onlineReady = false;
+        onlineBoardError = "This game’s history is unavailable. It has not been replaced.";
+        render();
+      }
+    }
+    const unsent = readOutbox(service.friends.secret, service.friends.storage)
+      .filter(item => !messageSent(item))
+      .map(item => ({ item, message: openMessage(item.wrappers.sender, service.friends.secret) }));
+    const previous = select.value;
+    const optionsKey = JSON.stringify(friends.map(friend => [friend.pubkey, friend.name, friend.code]));
+    if (select.dataset.optionsKey !== optionsKey) {
+      const options = friends.map(friend => {
+        const option = new Option(friend.name, friend.pubkey);
+        option.setAttribute("aria-label", `${friend.name}, friend code ${friend.code}`);
+        return option;
+      });
+      select.replaceChildren(new Option("Choose a friend", ""), ...options);
+      select.value = friends.some(friend => friend.pubkey === previous) ? previous : "";
+      select.dataset.optionsKey = optionsKey;
+    }
+    updateOnlineFriendInfo();
+    $("online-game-send").disabled = !friends.length || onlineBusy.has("request");
+    const key = JSON.stringify({ games: result.games, friends, busy: [...onlineBusy] });
+    if (key !== onlineListKey) {
+      onlineListKey = key;
+      const list = $("online-games-list");
+      list.replaceChildren();
+      const peerGames = new Map();
+      for (const game of result.games) {
+        if (!peerGames.has(game.peer)) peerGames.set(game.peer, []);
+        peerGames.get(game.peer).push(game.id);
+      }
+      for (const ids of peerGames.values()) ids.sort();
+      for (const game of result.games) {
+        const item = document.createElement("div");
+        item.className = "online-game-item";
+        const title = document.createElement("strong");
+        const friend = friends.find(person => person.pubkey === game.peer);
+        const ids = peerGames.get(game.peer);
+        const number = ids.length > 1 ? ` ${ids.indexOf(game.id) + 1}` : "";
+        title.textContent = `Game${number} with ${friend?.name ?? "a friend"}`;
+        item.setAttribute("role", "group");
+        item.setAttribute("aria-label", title.textContent);
+        const detail = document.createElement("p");
+        const incoming = game.players[1] === service.friends.owner;
+        const labels = {
+          pending: incoming ? "Game request received." : "Pending acceptance.",
+          active: game.players[game.state.currentPlayer] === service.friends.owner ? "Your turn." : "Waiting for your friend.",
+          declined: "Request declined.",
+          finished: "Game complete."
+        };
+        detail.textContent = game.issue || labels[game.status] || "This game needs attention.";
+        const actions = document.createElement("div");
+        actions.className = "request-actions";
+        if (game.status === "pending" && incoming) {
+          actions.append(
+            onlineButton("Accept", game.id, () => service.respondGame(game.id, "accept")),
+            onlineButton("Decline", game.id, () => service.respondGame(game.id, "decline"))
+          );
+        } else if (game.status === "not-sent") {
+          const pending = unsent.find(entry => entry.message.body?.gameId === game.id
+            && ["game-request", "game-response", "turn"].includes(entry.message.type));
+          if (pending) actions.append(onlineButton("Retry", game.id, () => service.friends.retry(pending.item.id)));
+          else detail.textContent += " Delivery status cannot be recovered on this device.";
+        }
+        if (game.state && game.head) {
+          const open = document.createElement("button");
+          open.type = "button";
+          open.className = "btn btn-secondary";
+          open.textContent = "Open game";
+          open.addEventListener("click", async () => {
+            open.disabled = true;
+            try {
+              const latest = await service.games();
+              const selected = latest.games.find(entry => entry.id === game.id);
+              if (!selected?.state || !selected.head || service !== gameService) throw new Error("This game is no longer available.");
+              await openOnlineBoard(selected, latest);
+            } catch (error) {
+              onlineNotice = error.message;
+              scheduleOnlineGames();
+            } finally {
+              if (open.isConnected) open.disabled = false;
+            }
+          });
+          actions.append(open);
+        }
+        item.append(title, detail, actions);
+        list.append(item);
+      }
+    }
+    const ready = result.statuses.some(item => item.state === "ready");
+    const connection = result.incomplete ? "Some friend history is missing or unconfirmed."
+      : ready ? "Connected." : "Connecting; requests can be saved for retry.";
+    status.textContent = [onlineNotice, connection].filter(Boolean).join(" ");
+  } catch (error) {
+    if (version !== onlineRenderVersion || service !== gameService) return;
+    status.textContent = `Couldn’t open game requests: ${error.message}`;
+    statsHistoryReady = false;
+    statsError = `Couldn’t check game history: ${error.message}`;
+    renderStats();
+    if (onlineGame) {
+      onlineReady = false;
+      onlineBoardError = `Couldn’t check this game: ${error.message}`;
+      render();
+    }
+  }
+}
+
+$("online-game-friend").addEventListener("change", () => {
+  try {
+    updateOnlineFriendInfo();
+  } catch (error) {
+    $("online-games-status").textContent = `Couldn’t open friend info: ${error.message}`;
+  }
+});
+$("online-game-form").addEventListener("submit", event => {
   event.preventDefault();
-  const value = $("friend-code-input").value.trim().toUpperCase();
-  const valid = /^[A-Z]+-\d{4}$/.test(value);
-  $("friend-code-input").setAttribute("aria-invalid", String(!valid));
-  $("invite-feedback").classList.toggle("error", !valid);
-  if (!valid) {
-    $("invite-feedback").textContent = "Use letters, a dash, and four digits, like MOSS-1234.";
+  const service = gameService;
+  const friend = $("online-game-friend").value;
+  if (!service || !friend) {
+    onlineNotice = "Choose an accepted friend.";
+    scheduleOnlineGames();
+    return;
+  }
+  onlineAction("request", () => service.requestGame(friend));
+});
+
+function friendAction(label, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-secondary";
+  button.textContent = label;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    socialNotice = "Sending…";
+    renderFriends();
+    try {
+      const result = await action();
+      socialNotice = messageSent(result.item)
+        ? (result.errors.length ? "Sent. One connection still needs to catch up." : "Sent.")
+        : "Not sent yet. Reconnect and retry.";
+    } catch (error) {
+      socialNotice = error.message;
+    }
+    if (button.isConnected) button.disabled = false;
+    renderFriends();
+  });
+  return button;
+}
+
+function friendInfo(person) {
+  const info = document.createElement("details");
+  info.className = "friend-info";
+  const summary = document.createElement("summary");
+  summary.textContent = "ⓘ";
+  summary.setAttribute("aria-label", `Info for ${person.name}`);
+  const code = document.createElement("p");
+  code.textContent = `Friend code: ${person.code}`;
+  info.append(summary, code);
+  return info;
+}
+
+function renderFriends() {
+  scheduleOnlineGames();
+  const status = $("social-status");
+  if (!friendService) {
+    $("friends-list").replaceChildren();
+    $("friend-requests").replaceChildren();
+    $("friends-empty").hidden = false;
+    $("requests-empty").hidden = false;
+    status.classList.remove("error");
+    status.textContent = socialNotice || "Create your name to connect with friends.";
+    socialListKey = "";
+    return;
+  }
+  try {
+    const state = friendService.state();
+    const key = JSON.stringify({ friends: state.friends, requests: state.requests });
+    if (key !== socialListKey) {
+      socialListKey = key;
+      $("friends-list").replaceChildren();
+      for (const friend of state.friends) {
+        const item = document.createElement("li");
+        const name = document.createElement("strong");
+        name.textContent = friend.name;
+        item.append(name, friendInfo(friend));
+        $("friends-list").append(item);
+      }
+      $("friends-empty").hidden = state.friends.length > 0;
+      $("friend-requests").replaceChildren();
+      const requests = state.requests.filter(request => request.status !== "accepted"
+        && !(request.status === "pending" && state.friends.some(friend => friend.pubkey === request.pubkey)));
+      for (const request of requests) {
+        const item = document.createElement("li");
+        const content = document.createElement("div");
+        const name = document.createElement("strong");
+        name.textContent = request.person?.name ?? "Player";
+        const detail = document.createElement("p");
+        if (request.status === "conflict") detail.textContent = "Conflicting responses. This request needs attention.";
+        else if (request.status === "declined") detail.textContent = "Request declined.";
+        else if (request.responsePending) detail.textContent = "Your response isn’t confirmed yet.";
+        else if (!request.outgoing) detail.textContent = "Wants to be friends.";
+        else if (request.delivery === "not-sent") detail.textContent = "Not sent yet.";
+        else if (request.delivery === "unknown") detail.textContent = "Delivery status unavailable.";
+        else detail.textContent = "Waiting for a response.";
+        content.append(name, detail);
+        if (request.person) content.append(friendInfo(request.person));
+        const actions = document.createElement("div");
+        actions.className = "request-actions";
+        if (!request.outgoing && request.status === "pending" && !request.responsePending) {
+          actions.append(friendAction("Accept", () => friendService.respond(request.id, "accept")),
+            friendAction("Decline", () => friendService.respond(request.id, "decline")));
+        } else if (request.responsePendingId) {
+          actions.append(friendAction("Retry response", () => friendService.retry(request.responsePendingId)));
+        } else if (request.outgoing && request.delivery === "not-sent") {
+          actions.append(friendAction("Retry request", () => friendService.retry(request.id)));
+        }
+        item.append(content, actions);
+        $("friend-requests").append(item);
+      }
+      $("requests-empty").hidden = requests.length > 0;
+    }
+    const failed = state.statuses.find(item => ["error", "incomplete"].includes(item.state));
+    const ready = state.statuses.filter(item => item.state === "ready").length;
+    status.classList.toggle("error", Boolean(failed));
+    const connection = state.incomplete ? "Some friend history is missing or unconfirmed."
+      : failed ? failed.message : ready === PROFILE_RELAYS.length ? "Connected."
+        : ready ? "Connected; another service is still connecting." : "Connecting to friends…";
+    status.textContent = [socialNotice, connection].filter(Boolean).join(" ");
+  } catch (error) {
+    status.classList.add("error");
+    status.textContent = error.message;
+  }
+}
+
+function syncFriendService(profile) {
+  if (friendService && friendService.owner !== profile?.event?.pubkey) {
+    friendService.stop();
+    friendService = null;
+  }
+  if (!friendService && profile?.status === "ready") {
+    try {
+      friendService = new FriendService(profile, { onChange: renderFriends });
+      if (!document.hidden) friendService.start();
+    } catch (error) {
+      socialNotice = error.message;
+    }
+  }
+  renderFriends();
+  syncGameService();
+}
+
+function appendFriendRequest(item, match) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-primary friend-request-action";
+  button.textContent = "Send friend request";
+  button.addEventListener("click", async () => {
+    const feedback = $("invite-feedback");
+    if (!friendService) {
+      feedback.classList.add("error");
+      feedback.textContent = "Create your name before sending a request.";
+      return;
+    }
+    button.disabled = true;
+    feedback.classList.remove("error");
+    feedback.textContent = "Sending friend request…";
+    try {
+      const result = await friendService.requestFriend(match);
+      feedback.textContent = messageSent(result.item)
+        ? "Friend request sent. Waiting for a response."
+        : "Request saved, but not sent yet. Reconnect and retry from Friends.";
+    } catch (error) {
+      feedback.classList.add("error");
+      feedback.textContent = error.message;
+      button.disabled = false;
+    }
+  });
+  item.append(button);
+}
+
+let friendMatches = [];
+$("friend-code-input").addEventListener("input", () => {
+  friendMatches = [];
+  $("friend-results").replaceChildren();
+  $("friend-verify-form").hidden = true;
+  $("invite-feedback").textContent = "";
+  $("friend-code-input").removeAttribute("aria-invalid");
+});
+$("invite-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = $("friend-code-input");
+  const feedback = $("invite-feedback");
+  const results = $("friend-results");
+  friendMatches = [];
+  results.replaceChildren();
+  $("friend-verify-form").hidden = true;
+  $("friend-verify-key").value = "";
+  $("friend-verify-feedback").textContent = "";
+  let code;
+  try {
+    code = normalizeFriendCode(input.value);
+  } catch (error) {
+    input.setAttribute("aria-invalid", "true");
+    feedback.classList.add("error");
+    feedback.textContent = error.message;
     $("friend-code-input").focus();
     return;
   }
-  $("friend-code-input").value = value;
-  $("invite-feedback").textContent = value === "MOSS-1234"
-    ? "Preview: invite Rose? Nothing was sent."
-    : `Preview only: ${value} wasn’t looked up. Nothing was sent.`;
+  input.value = code;
+  input.setAttribute("aria-invalid", "false");
+  input.disabled = true;
+  $("friend-search").disabled = true;
+  feedback.classList.remove("error");
+  feedback.textContent = "Looking for your friend…";
+  try {
+    friendMatches = await findFriend(code);
+    if (!friendMatches.length) {
+      feedback.textContent = "No player found with that code. Check it with your friend and try again.";
+    } else {
+      feedback.textContent = friendMatches.length === 1
+        ? "Match found. Confirm it’s your friend before sending a request."
+        : "More than one player has this code. Verify your friend before choosing anyone.";
+      for (const match of friendMatches) {
+        const item = document.createElement("li");
+        const name = document.createElement("strong");
+        name.textContent = match.name;
+        const info = document.createElement("details");
+        info.className = "friend-info";
+        const summary = document.createElement("summary");
+        summary.textContent = "ⓘ";
+        summary.setAttribute("aria-label", `Info for ${match.name}`);
+        const code = document.createElement("p");
+        code.textContent = `Friend code: ${match.code}`;
+        const key = document.createElement("p");
+        key.textContent = `Verification key: ${publicKeyCode(match.pubkey)}`;
+        info.append(summary, code, key);
+        item.append(name, info);
+        if (friendMatches.length === 1) appendFriendRequest(item, match);
+        results.append(item);
+      }
+      $("friend-verify-form").hidden = friendMatches.length < 2;
+    }
+  } catch (error) {
+    feedback.classList.add("error");
+    feedback.textContent = error.message;
+  } finally {
+    input.disabled = false;
+    $("friend-search").disabled = false;
+  }
+});
+$("friend-verify-key").addEventListener("input", () => {
+  document.querySelectorAll(".friend-key-match").forEach(marker => marker.remove());
+  document.querySelectorAll("#friend-results .friend-request-action").forEach(button => button.remove());
+  $("friend-verify-feedback").textContent = "";
+});
+$("friend-verify-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const feedback = $("friend-verify-feedback");
+  document.querySelectorAll(".friend-key-match").forEach(marker => marker.remove());
+  try {
+    const match = verifyFriendKey($("friend-verify-key").value, friendMatches);
+    feedback.classList.toggle("error", !match);
+    feedback.textContent = match
+      ? "The key matches the marked player. No invitation has been sent."
+      : "That key doesn’t match these players. Check it with your friend and retry.";
+    if (match) {
+      const marker = document.createElement("p");
+      marker.className = "friend-key-match";
+      marker.textContent = "Verification key matches";
+      const item = $("friend-results").children[friendMatches.indexOf(match)];
+      item.append(marker);
+      appendFriendRequest(item, match);
+    }
+  } catch (error) {
+    feedback.classList.add("error");
+    feedback.textContent = error.message;
+  }
+});
+
+let profileBusy = false;
+let accountLease = null;
+let accountOpening = false;
+let accountTransition = false;
+let accountError = "";
+function renderProfile(message = "", isError = false) {
+  if (!accountLease || accountTransition) {
+    $("profile-setup").hidden = false;
+    $("profile-ready").hidden = true;
+    $("profile-name-input").disabled = true;
+    $("profile-create").disabled = true;
+    document.querySelectorAll(".account-restore").forEach(button => { button.disabled = true; });
+    $("account-open-retry").hidden = accountOpening || accountTransition || !accountError;
+    $("profile-feedback").hidden = false;
+    $("profile-feedback").classList.toggle("error", Boolean(accountError));
+    $("profile-feedback").textContent = accountError || "Opening your account…";
+    syncFriendService(null);
+    return;
+  }
+  $("account-open-retry").hidden = true;
+  document.querySelectorAll(".account-restore").forEach(button => { button.disabled = false; });
+  let profile;
+  try {
+    profile = readProfile();
+  } catch (error) {
+    $("profile-setup").hidden = false;
+    $("profile-ready").hidden = true;
+    $("profile-name-input").disabled = true;
+    $("profile-create").disabled = true;
+    $("profile-feedback").hidden = false;
+    $("profile-feedback").classList.add("error");
+    $("profile-feedback").textContent = error.message;
+    syncFriendService(null);
+    return;
+  }
+  const ready = profile?.status === "ready";
+  $("profile-setup").hidden = ready;
+  $("profile-ready").hidden = !ready;
+  $("profile-name-input").disabled = profileBusy || Boolean(profile);
+  $("profile-create").disabled = profileBusy;
+  $("profile-retry").disabled = profileBusy;
+  if (profile) $("profile-name-input").value = profile.name;
+  $("profile-create").textContent = profile ? "Finish setting up" : "Create my name";
+  if (ready) {
+    $("profile-name").textContent = profile.name;
+    $("profile-code").textContent = profile.code;
+    $("profile-public-key").textContent = publicKeyCode(profile.event.pubkey);
+    $("profile-retry").hidden = profile.publishedTo.length === PROFILE_RELAYS.length;
+  }
+  if (!message && profile?.status === "pending") {
+    message = "Your name is saved here, but it still needs to connect. Choose Finish setting up to retry.";
+  } else if (!message && ready && profile.publishedTo.length < PROFILE_RELAYS.length) {
+    message = "Your name is ready, but one connection is unavailable. You can retry it below.";
+  }
+  $("profile-feedback").textContent = message;
+  $("profile-feedback").hidden = !message;
+  $("profile-feedback").classList.toggle("error", isError);
+  syncFriendService(profile);
+}
+
+async function setUpProfile() {
+  if (!accountLease || accountTransition) return;
+  const name = $("profile-name-input").value;
+  profileBusy = true;
+  renderProfile("Checking your name and connecting…");
+  try {
+    const profile = await registerProfile(name);
+    profileBusy = false;
+    renderProfile(profile.publishedTo.length === PROFILE_RELAYS.length
+      ? "Your name is ready."
+      : "Your name is ready, but one connection is unavailable. You can retry it below.");
+  } catch (error) {
+    profileBusy = false;
+    renderProfile(error.message, true);
+  }
+}
+async function openAccount() {
+  if (accountOpening || accountLease) return;
+  accountOpening = true;
+  accountError = "";
+  renderProfile();
+  try {
+    accountLease = await openAccountSession();
+  } catch (error) {
+    accountError = `Couldn’t open your account: ${error.message}`;
+  } finally {
+    accountOpening = false;
+    renderProfile();
+  }
+}
+$("account-open-retry").addEventListener("click", openAccount);
+$("profile-form").addEventListener("submit", event => {
+  event.preventDefault();
+  setUpProfile();
+});
+$("profile-retry").addEventListener("click", setUpProfile);
+$("copy-public-key").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("profile-public-key").textContent);
+    renderProfile("Verification key copied.");
+  } catch (error) {
+    renderProfile(`Couldn’t copy the key: ${error.message} You can select and copy it instead.`, true);
+  }
+});
+$("copy-friend-code").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("profile-code").textContent);
+    renderProfile("Friend code copied.");
+  } catch (error) {
+    renderProfile(`Couldn’t copy the code: ${error.message} You can select and copy it instead.`, true);
+  }
+});
+
+const pairingSockets = new Map();
+let pairingSource = null;
+let pairingTarget = null;
+
+function closePairingSockets() {
+  for (const socket of pairingSockets.values()) {
+    try { socket.close(); } catch {}
+  }
+  pairingSockets.clear();
+}
+
+function subscribePairing(url, pubkey, onEvent) {
+  const socket = new WebSocket(url);
+  pairingSockets.set(`${url}-${pubkey}-${pairingSockets.size}`, socket);
+  socket.addEventListener("open", () => {
+    socket.send(JSON.stringify(["REQ", `pair-${pubkey.slice(0, 8)}-${pairingSockets.size}`, {
+      kinds: [21060], "#p": [pubkey], limit: 20
+    }]));
+  });
+  socket.addEventListener("message", event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message?.[0] === "EVENT" && message[2]?.kind === 21060) onEvent(message[2]);
+  });
+  return socket;
+}
+
+function publishPairing(url, event) {
+  return new Promise((resolve, reject) => {
+    let socket;
+    try { socket = new WebSocket(url); } catch (error) { reject(error); return; }
+    const timer = setTimeout(() => finish(new Error("Pairing delivery timed out.")), 12000);
+    let finished = false;
+    function finish(error) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (socket.readyState < 2) socket.close();
+      if (error) reject(error);
+      else resolve();
+    }
+    socket.addEventListener("open", () => socket.send(JSON.stringify(["EVENT", event])));
+    socket.addEventListener("message", incoming => {
+      let message;
+      try { message = JSON.parse(incoming.data); } catch { return finish(new Error("The relay sent an invalid pairing response.")); }
+      if (message[0] === "OK" && message[1] === event.id) {
+        if (message[2]) finish();
+        else finish(new Error(`The relay rejected pairing: ${message[3] || "no reason provided"}`));
+      }
+    });
+    socket.addEventListener("error", () => finish(new Error("Couldn’t connect to the pairing relay.")));
+  });
+}
+
+function encodePairingOffer(offer) {
+  return btoa(JSON.stringify(offer)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+function decodePairingOffer(value) {
+  const base64 = value.replaceAll("-", "+").replaceAll("_", "/");
+  return JSON.parse(atob(base64 + "=".repeat((4 - base64.length % 4) % 4)));
+}
+
+$("open-device-link").addEventListener("click", async () => {
+  closePairingSockets();
+  pairingSource = null;
+  $("device-link-approve").disabled = true;
+  $("device-link-code").textContent = "";
+  $("device-link-status").textContent = "Preparing the secure link…";
+  $("device-link-qr").hidden = true;
+  try {
+    const profile = readProfile();
+    if (!profile?.secret) throw new Error("Create an account before linking.");
+    const secret = privateKeyBytes(profile.secret);
+    const created = await createPairingOffer(secret);
+    pairingSource = { ...created, join: null, confirmation: null };
+    const link = new URL(location.href);
+    link.hash = `pair=${encodePairingOffer(created.offer)}`;
+    $("device-link-copy").value = link.href;
+    $("device-link-copy").hidden = false;
+    $("device-link-copy-button").hidden = false;
+    const qr = await QRCode.toDataURL(link.href, { width: 560, margin: 2 });
+    $("device-link-qr").src = qr;
+    $("device-link-qr").hidden = false;
+    $("device-link-status").textContent = "Waiting for another device. This link expires in five minutes.";
+
+    for (const url of PROFILE_RELAYS) {
+      subscribePairing(url, created.offer.originalPubkey, async event => {
+        if (pairingSource?.join) return;
+        try {
+          let body;
+          try { body = JSON.parse(event.content); } catch { return; }
+          if (body.sessionId !== created.offer.sessionId) return;
+          const confirmation = await pairingTranscript(created.offer, event);
+          pairingSource.join = event;
+          pairingSource.confirmation = confirmation;
+          $("device-link-code").textContent = confirmation.matchingCode;
+          $("device-link-status").textContent = "Compare codes. Only approve when they match.";
+          $("device-link-approve").disabled = false;
+        } catch (error) {
+          $("device-link-status").textContent = error.message;
+        }
+      });
+    }
+  } catch (error) {
+    $("device-link-status").textContent = error.message;
+  }
+});
+
+$("device-link-copy-button").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText($("device-link-copy").value);
+    $("device-link-status").textContent = "Pairing link copied.";
+  } catch {
+    $("device-link-copy").hidden = false;
+    $("device-link-copy").select();
+  }
+});
+
+$("device-link-approve").addEventListener("click", async () => {
+  if (!pairingSource?.join || !pairingSource.confirmation) return;
+  $("device-link-approve").disabled = true;
+  $("device-link-status").textContent = "Preparing account approval…";
+  try {
+    const profile = readProfile();
+    const secret = privateKeyBytes(profile.secret);
+    const snapshot = await snapshotAccountSafely();
+    const pairingSnapshot = { ...snapshot, secret: profile.secret };
+    const { approval } = await createPairingApproval(secret, pairingSource.state, pairingSource.join, pairingSnapshot);
+    const results = await Promise.allSettled(PROFILE_RELAYS.map(url => publishPairing(url, approval)));
+    if (!results.some(result => result.status === "fulfilled")) {
+      const reasons = results.filter(result => result.status === "rejected").map(result => result.reason?.message).filter(Boolean);
+      throw new Error(`Neither relay accepted the approval.${reasons.length ? ` ${reasons.join(" " )}` : ""}`);
+    }
+    $("device-link-status").textContent = "Device approved. Account access has been sent.";
+  } catch (error) {
+    $("device-link-status").textContent = error.message;
+    $("device-link-approve").disabled = false;
+  }
+});
+
+$("device-link-dialog").addEventListener("close", closePairingSockets);
+
+async function handleIncomingPairing() {
+  const match = location.hash.match(/^#pair=(.+)$/);
+  if (!match) return;
+  pairingTarget = null;
+  $("join-link-status").textContent = "Checking the pairing link…";
+  $("join-link-code").textContent = "";
+  $("join-link-import").disabled = true;
+  $("join-link-dialog").showModal();
+  try {
+    const offer = decodePairingOffer(match[1]);
+    const created = createPairingJoin(offer);
+    pairingTarget = { ...created, approval: null, confirmation: null };
+    const confirmation = await pairingTranscript(created.state.offer, created.join);
+    pairingTarget.confirmation = confirmation;
+    $("join-link-code").textContent = confirmation.matchingCode;
+
+    const profile = readProfile();
+    if (profile && profile.event.pubkey !== offer.originalPubkey) {
+      $("join-link-replacement").hidden = false;
+    } else {
+      $("join-link-replacement").hidden = true;
+    }
+    $("join-link-status").textContent = "Compare codes with the original device.";
+    $("join-link-import").disabled = false;
+
+    const joinBody = JSON.parse(created.join.content);
+    subscribePairing(PROFILE_RELAYS[0], joinBody.targetEphemeralPublicKey, async event => {
+      if (pairingTarget?.approval) return;
+      try {
+        if (event.kind !== PAIRING_KIND || !event.tags?.some(tag =>
+          Array.isArray(tag) && tag[0] === "session" && tag[1] === created.state.offer.sessionId)) return;
+        pairingTarget.approval = event;
+        $("join-link-status").textContent = "Approval received. Confirm that the codes match.";
+      } catch (error) {
+        $("join-link-status").textContent = error.message;
+      }
+    });
+    const results = await Promise.allSettled(PROFILE_RELAYS.map(url => publishPairing(url, created.join)));
+    if (!results.some(result => result.status === "fulfilled")) throw new Error("Neither relay accepted the join.");
+    $("join-link-status").textContent = "Waiting for approval on the original device.";
+  } catch (error) {
+    $("join-link-status").textContent = error.message;
+  }
+}
+
+$("join-link-import").addEventListener("click", async () => {
+  if (!pairingTarget?.approval) {
+    $("join-link-status").textContent = "Waiting for approval on the original device.";
+    return;
+  }
+  if (!pairingTarget.confirmation) return;
+  if (!$("join-link-replacement").hidden && !$("join-link-confirm").checked) {
+    $("join-link-status").textContent = "Confirm that you want to replace the account on this device.";
+    return;
+  }
+  $("join-link-import").disabled = true;
+  $("join-link-status").textContent = "Verifying and importing the account…";
+  try {
+    if (!accountLease) throw new Error("Close other Roof Tiles tabs and retry.");
+    const consumed = new Set();
+    const imported = await openPairingApproval(pairingTarget.approval, pairingTarget.state,
+      pairingTarget.join, consumed);
+    const current = readProfile();
+    await restoreWithSession(accountLease, imported.account, {
+      confirmReplacement: !$("join-link-replacement").hidden,
+      expectedOwner: current?.event?.pubkey
+    });
+    accountLease = null;
+    history.replaceState(null, "", location.pathname + location.search);
+    $("join-link-status").textContent = "Account linked. Friends and stats are being checked.";
+    closePairingSockets();
+    await openAccount();
+  } catch (error) {
+    $("join-link-status").textContent = error.message;
+    $("join-link-import").disabled = false;
+  }
+});
+
+$("join-link-dialog").addEventListener("close", closePairingSockets);
+window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#pair=")) handleIncomingPairing();
+});
+let backupRun = 0;
+$("backup-dialog").addEventListener("close", () => {
+  backupRun++;
+  $("backup-form").reset();
+  $("backup-feedback").textContent = "";
+  $("backup-save").disabled = false;
+});
+$("backup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const password = $("backup-password").value;
+  const feedback = $("backup-feedback");
+  if (!password || password !== $("backup-confirm").value) {
+    feedback.textContent = "Enter the same password in both fields.";
+    return;
+  }
+  const run = ++backupRun;
+  $("backup-save").disabled = true;
+  feedback.textContent = "Preparing your encrypted backup…";
+  try {
+    const service = gameService;
+    let history;
+    if (service) {
+      history = await service.games();
+      await updateStats(service, history);
+      if (service !== gameService) throw new Error("The account changed. Please try again.");
+    }
+    const snapshot = await snapshotAccountSafely();
+    let warning = "Game history could not be checked; some recent results may be missing.";
+    if (service) {
+      if (snapshot.profile.event.pubkey !== service.friends.owner) throw new Error("The account changed. Please try again.");
+      const completed = history.games.filter(game => game.status === "finished")
+        .map(game => summarizeGame(game, service.friends.owner));
+      if (mergeSummaries(snapshot.summaries, completed).length !== snapshot.summaries.length) {
+        throw new Error("Recent results are still being saved. Please try again.");
+      }
+      const { excluded } = statsForGames(snapshot.summaries, history.games, service.friends.owner);
+      warning = excluded ? "Some saved results have conflicting or incomplete history."
+        : !onlineConnectionReady(history) ? "Game history could not be fully checked; some recent results may be missing." : "";
+    }
+    const encrypted = await encryptBackup(snapshot, password);
+    if (run !== backupRun || !$("backup-dialog").open) return;
+    const url = URL.createObjectURL(new Blob([encrypted], { type: "application/json" }));
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "roof-tiles-backup.json";
+      link.click();
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+    $("backup-form").reset();
+    feedback.textContent = ["Download started. Keep your file and password safe.", warning].filter(Boolean).join(" ");
+  } catch (error) {
+    if (run === backupRun && $("backup-dialog").open) feedback.textContent = `Couldn’t create the backup: ${error.message}`;
+  } finally {
+    if (run === backupRun) $("backup-save").disabled = false;
+  }
+});
+let restoreRun = 0;
+let restorePreview = null;
+function clearRestorePreview() {
+  restorePreview = null;
+  $("restore-replacement").hidden = true;
+  $("restore-confirm").checked = false;
+}
+$("restore-file").addEventListener("change", clearRestorePreview);
+$("restore-password").addEventListener("input", clearRestorePreview);
+$("restore-dialog").addEventListener("cancel", event => {
+  if (accountTransition) event.preventDefault();
+});
+$("restore-dialog").addEventListener("close", () => {
+  restoreRun++;
+  $("restore-form").reset();
+  clearRestorePreview();
+  $("restore-feedback").textContent = "";
+  $("restore-submit").disabled = false;
+});
+$("restore-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const feedback = $("restore-feedback");
+  if (!accountLease || accountTransition || profileBusy) {
+    feedback.textContent = "Wait until the current account operation finishes.";
+    return;
+  }
+  const file = $("restore-file").files[0];
+  if (!file || file.size > 12 * 1024 * 1024) {
+    feedback.textContent = "Choose a valid backup file no larger than 12 MB.";
+    return;
+  }
+  const run = ++restoreRun;
+  $("restore-submit").disabled = true;
+  feedback.textContent = "Checking the backup…";
+  try {
+    const snapshot = await decryptBackup(await file.text(), $("restore-password").value);
+    if (run !== restoreRun || !$("restore-dialog").open) return;
+    const current = readProfile();
+    const owner = current?.event.pubkey ?? null;
+    const incoming = snapshot.profile.event.pubkey;
+    const replacement = Boolean(current && owner !== incoming);
+    if (replacement && (!restorePreview || restorePreview.owner !== owner
+      || restorePreview.incoming !== incoming || !$("restore-confirm").checked)) {
+      restorePreview = { owner, incoming };
+      $("restore-confirm").checked = false;
+      $("restore-replacement").hidden = false;
+      $("restore-replacement-copy").textContent = `Replace ${current.code} with ${snapshot.profile.code}? The current account will no longer be active on this device.`;
+      feedback.textContent = "Confirm which account to keep, then choose Restore account again.";
+      return;
+    }
+    const lease = accountLease;
+    accountLease = null;
+    accountTransition = true;
+    $("restore-close").disabled = true;
+    $("main").inert = true;
+    document.querySelector(".site-header").inert = true;
+    syncFriendService(null);
+    feedback.textContent = "Restoring your account…";
+    let restored = false;
+    let failure = "";
+    try {
+      await restoreWithSession(lease, snapshot, { confirmReplacement: replacement, expectedOwner: owner });
+      restored = true;
+    } catch (error) {
+      failure = error.message;
+    } finally {
+      accountTransition = false;
+      await openAccount();
+      $("main").inert = false;
+      document.querySelector(".site-header").inert = false;
+      $("restore-close").disabled = false;
+    }
+    if (!accountLease) {
+      feedback.textContent = `${failure ? `${failure} ` : ""}${accountError} Account access is paused until recovery succeeds.`;
+    } else if (restored) {
+      $("restore-form").reset();
+      clearRestorePreview();
+      feedback.textContent = "Account restored. Friends and games are being checked. Game history or activity after the backup may be missing.";
+      renderProfile("Account restored. Some game history or newer activity may be missing.");
+    } else {
+      feedback.textContent = `Couldn’t restore the account: ${failure}`;
+    }
+  } catch (error) {
+    if (run === restoreRun && $("restore-dialog").open) feedback.textContent = `Couldn’t open the backup: ${error.message}`;
+  } finally {
+    if (run === restoreRun) $("restore-submit").disabled = false;
+  }
+});
+window.addEventListener("storage", event => {
+  if (event.key === PROFILE_KEY || event.key === null) renderProfile();
+  else if (event.key.startsWith("roof-tiles-inbox-v1:") || event.key.startsWith("roof-tiles-outbox-v1:")) renderFriends();
+  else if (onlineGame && gameService
+    && event.key === `roof-tiles-draft-v1:${gameService.friends.owner}:${onlineGame.id}`) {
+    onlineBoardVersion++;
+    onlineBoardLoading = false;
+    onlineBoardError = "This turn changed in another tab. Open it again before playing.";
+    clearDraft();
+    $("confirm-dialog").close();
+    $("blank-dialog").close();
+    render();
+  }
+  else if (friendService && event.key === `roof-tiles-stats-v1:${friendService.owner}`) renderStats();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!friendService) return;
+  if (document.hidden) friendService.stop();
+  else friendService.start();
+});
+openAccount().finally(handleIncomingPairing);
+
+const onlineServices = [
+  { url: "wss://relay.primal.net", status: $("primal-status") },
+  { url: "wss://nos.lol", status: $("nos-status") }
+];
+$("check-connection").addEventListener("click", async () => {
+  const button = $("check-connection");
+  button.disabled = true;
+  for (const service of onlineServices) service.status.textContent = "Checking…";
+  await Promise.all(onlineServices.map(async service => {
+    try {
+      await checkRelay(service.url);
+      service.status.textContent = "Responded";
+    } catch (error) {
+      service.status.textContent = `Unavailable: ${error.message}`;
+    }
+  }));
+  button.disabled = false;
 });
 
 const standaloneDisplay = matchMedia("(display-mode: standalone)");

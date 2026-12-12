@@ -41,12 +41,33 @@ Returned letters can reappear; at least seven tiles must be available between
 the rack and bag. Uses and draw progress are saved, including across reloads.
 Older games start with three uses per player, except that a Fresh tiles use on
 the current turn is counted; earlier uses were not recorded.
-Existing 11-by-11 games retain their board, bonuses, and progress so they can
-be finished. Your games lists local games on this device and lets you start
-another without replacing existing games. Existing single-game saves migrate
-when the next game is saved. Game details and instructions are under About.
-Friends are currently a preview;
-online multiplayer is not implemented.
+Roof Tiles is online-only. Old pass-and-play test saves are removed when the
+app opens; they are not listed or recoverable. Game details and instructions
+are under About.
+Friends can create a public name and four-digit friend code and search for
+another player by their exact code. If a code matches multiple players, compare
+the verification key shared by your friend through a trusted channel.
+Players can send, accept or decline encrypted friend requests and play online
+games on Your games. Turns are sent after play, pass or exchange; moving and
+recalling letters and using Fresh tiles do not send a turn. A saved turn must
+be confirmed by the relays before it is marked sent. Online game data is encrypted from
+relays, but contains both racks and the bag, so a technically curious opponent
+can inspect them. The name, code
+and public key are published to the selected relays; the private key stays in
+this browser's storage. Friends offers an encrypted backup containing the
+identity, friend records and saved stats, and can restore it using the backup
+password. Close other Roof Tiles tabs and windows before restoring. Active
+games and newer activity depend on relay history and are not guaranteed by the
+backup. Device linking is not available yet.
+The menu's Your stats screen records completed online games on this device,
+including overall and friend records and personal bests. Conflicting or
+incomplete known histories are excluded and flagged; unavailable histories
+may leave the record incomplete.
+The [multiplayer architecture proposal](MULTIPLAYER_ARCHITECTURE.md) covers
+the proposed online friends experience, and the
+[feature checklist](MULTIPLAYER_CHECKLIST.md) provides testing steps. The
+Friends screen can also check whether the two selected online services respond;
+this read-only check does not create an account or send an invitation.
 
 The app follows the visible viewport on launch, refresh, and resize. Home-screen
 decoration adapts to the space left after the header, install reminder, and
@@ -61,20 +82,35 @@ gestures may still be handled by the device.
 
 ## Run and test
 
-No dependencies or package installation are needed. Use Node.js 24 for checks:
+Use Node.js 24 and install the pinned dependencies. The browser app is bundled
+into `dist/`; serve that directory rather than the unbundled source. If serving
+the repository root during development, its landing page redirects to `dist/`
+after a build:
 
 ```sh
-python3 -m http.server 5173
+npm ci --ignore-scripts
+npm run build
+python3 -m http.server 5173 --directory dist
+```
+
+For checks:
+
+```sh
 node --check app.js
 node --check sw.js
-node --test engine.test.mjs sw.test.mjs dictionary.test.mjs
-node deploy/build.mjs
+npm test
 ```
+
+For a disposable live test of the selected relays' ephemeral-event routing
+and immediate retention, run `npm run check:ephemeral-relays`. The probe
+publishes synthetic data and fails if an event is retained. It does not test
+device linking or a complete encrypted gift wrap.
 
 The production build copies only public app assets into `dist/`, stamps the
 footer with the version from `index.html` and the UTC build time, and generates
-a unique offline-cache name for each build. The displayed time is localized
-to the player's device and does not change on reload.
+a unique offline-cache name for each build. It bundles the browser code and
+includes `third-party-licenses.txt` for its dependencies. The displayed time is
+localized to the player's device and does not change on reload.
 
 ## Dictionary
 

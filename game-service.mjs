@@ -1,0 +1,143 @@
+import { readMessages } from "./inbox.mjs";
+import { messageSent, queueMessage, readOutbox } from "./outbox.mjs";
+import { deriveGames, DICTIONARY_HASH, makeGameRequest } from "./game-history.mjs";
+import { createFreshDraft, createTurn, createTurnFromDraft, RULES_VERSION, verifyFreshDraft } from "./turns.mjs";
+import { readDraft, writeDraft } from "./draft-store.mjs";
+
+export class GameService {
+  constructor(friends, { dictionary, dictionaryHash, onChange } = {}) {
+    if (!friends || !dictionary || typeof dictionary.has !== "function" || dictionaryHash !== DICTIONARY_HASH
+      || typeof onChange !== "function") throw new Error("The verified game dictionary is not ready.");
+    this.friends = friends;
+    this.dictionary = dictionary;
+    this.dictionaryHash = dictionaryHash;
+    this.onChange = onChange;
+  }
+
+  async games() {
+    const friends = this.friends.state();
+    const messages = readMessages(this.friends.secret, this.friends.storage);
+    const delivery = new Map(readOutbox(this.friends.secret, this.friends.storage)
+      .map(item => [item.id, messageSent(item) ? "sent" : "not-sent"]));
+    const games = await deriveGames(messages, this.friends.owner, new Set(friends.friends.map(friend => friend.pubkey)),
+      this.dictionary, delivery, this.dictionaryHash);
+    return { games, incomplete: friends.incomplete, statuses: friends.statuses };
+  }
+
+  async requestGame(pubkey) {
+    const item = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
+      const friend = this.friends.state().friends.find(player => player.pubkey === pubkey);
+      if (!friend) throw new Error("Choose an accepted friend.");
+      const body = await makeGameRequest(this.friends.profile.name, friend.name);
+      return queueMessage(this.friends.secret, pubkey, "game-request", body, {
+        storage: this.friends.storage, locks: this.friends.locks
+      });
+    });
+    this.onChange();
+    return this.friends.retry(item.id);
+  }
+
+  async respondGame(id, decision) {
+    if (!["accept", "decline"].includes(decision)) throw new Error("Choose accept or decline.");
+    const item = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
+      const { games } = await this.games();
+      const game = games.find(entry => entry.id === id);
+      if (!game || game.status !== "pending" || game.players[1] !== this.friends.owner) {
+        throw new Error("That game invitation can’t be answered right now.");
+      }
+      const request = readMessages(this.friends.secret, this.friends.storage).find(message => message.id === game.requestId);
+      return queueMessage(this.friends.secret, game.peer, "game-response", {
+        gameId: game.id, requestId: game.requestId, initialHash: request.body.initial.hash, decision
+      }, { storage: this.friends.storage, locks: this.friends.locks });
+    });
+    this.onChange();
+    return this.friends.retry(item.id);
+  }
+
+  async commitTurn(id, action, { expectedHead, expectedDraftHash } = {}) {
+    if (!action || typeof action !== "object") throw new Error("Choose a turn action.");
+    const item = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
+      const { games, incomplete, statuses } = await this.games();
+      const game = games.find(entry => entry.id === id);
+      if (!game || game.status !== "active" || game.players[game.state.currentPlayer] !== this.friends.owner) {
+        throw new Error("This game is not ready for your turn.");
+      }
+      if (expectedHead !== undefined && game.head !== expectedHead) {
+        throw new Error("The game changed since you opened this turn. Review the updated board.");
+      }
+      if (incomplete || !statuses.some(status => status.state === "ready")) {
+        throw new Error("Check for game updates before sending a turn.");
+      }
+      const saved = await this.currentDraft(game);
+      if (expectedDraftHash !== undefined && (saved?.draft.hash ?? null) !== expectedDraftHash) {
+        throw new Error("Your saved fresh tiles changed in another tab. Open the turn again.");
+      }
+      if (saved && saved.pendingDraws) throw new Error("Wait for the new letters to finish appearing.");
+      if (!saved && action.fresh) throw new Error("Save fresh tiles before ending the turn.");
+      const turn = saved
+        ? await createTurnFromDraft(game.state, saved.draft, action, this.dictionary)
+        : await createTurn(game.state, action, this.dictionary);
+      return queueMessage(this.friends.secret, game.peer, "turn", {
+        gameId: game.id, requestId: game.requestId, rules: RULES_VERSION, dictionary: DICTIONARY_HASH,
+        previousId: game.head, turnNumber: game.state.turn, turn
+      }, { storage: this.friends.storage, locks: this.friends.locks });
+    });
+    this.onChange();
+    return this.friends.retry(item.id);
+  }
+
+  async currentDraft(game) {
+    const saved = readDraft(this.friends.secret, game.id, this.friends.storage);
+    if (!saved) return null;
+    if (saved.parentId === game.head) {
+      await verifyFreshDraft(game.state, saved.draft);
+      return saved;
+    }
+    const previous = saved.parentId === game.acceptanceId ? game.initialState
+      : game.turns.find(message => message.id === saved.parentId)?.body.turn.state;
+    if (!previous) throw new Error("Your saved fresh tiles need missing game history. They have not been discarded.");
+    await verifyFreshDraft(previous, saved.draft);
+    const committed = game.turns.find(message => message.author === this.friends.owner
+      && message.body.previousId === saved.parentId && message.body.turn.transcript.fresh
+      && saved.draft.random.every((value, index) => message.body.turn.transcript.random[index] === value));
+    if (committed) return null;
+    throw new Error("Your saved fresh tiles conflict with newer game history. They have not been discarded.");
+  }
+
+  async freshTiles(id, { expectedHead } = {}) {
+    const saved = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
+      const { games, incomplete, statuses } = await this.games();
+      const game = games.find(entry => entry.id === id);
+      if (!game || game.status !== "active" || game.players[game.state.currentPlayer] !== this.friends.owner) {
+        throw new Error("This game is not ready for fresh tiles.");
+      }
+      if (expectedHead !== undefined && game.head !== expectedHead) {
+        throw new Error("The game changed since you opened this turn. Review the updated board.");
+      }
+      if (incomplete || !statuses.some(status => status.state === "ready")) {
+        throw new Error("Check for game updates before drawing fresh tiles.");
+      }
+      if (await this.currentDraft(game)) throw new Error("Fresh tiles have already been used this turn.");
+      const draft = await createFreshDraft(game.state);
+      const value = { version: 1, owner: this.friends.owner, gameId: id, parentId: game.head, draft, pendingDraws: 7 };
+      writeDraft(this.friends.secret, value, this.friends.storage);
+      return value;
+    });
+    this.onChange();
+    return saved;
+  }
+
+  async updateDrawProgress(id, count, { expectedHead } = {}) {
+    await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
+      const saved = readDraft(this.friends.secret, id, this.friends.storage);
+      if (!saved || !Number.isInteger(count) || count < 0 || count > saved.pendingDraws) {
+        throw new Error("Invalid fresh-tiles draw progress.");
+      }
+      if (expectedHead !== undefined && saved.parentId !== expectedHead) {
+        throw new Error("The saved turn changed in another tab. Open it again.");
+      }
+      writeDraft(this.friends.secret, { ...saved, pendingDraws: count }, this.friends.storage);
+    });
+    this.onChange();
+  }
+}
