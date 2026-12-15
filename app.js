@@ -1760,6 +1760,128 @@ function friendPickerOption(friend) {
   return option;
 }
 
+const GAME_GROUP_ORDER = { now: 0, waiting: 1, past: 2 };
+const GAME_TONE_ORDER = { turn: 0, invite: 1, alert: 2, waiting: 3, done: 4 };
+let newGamePanelHadGames = null;
+
+function gameCardStatus(game, owner) {
+  if (game.status === "active") {
+    return game.players[game.state.currentPlayer] === owner
+      ? { group: "now", tone: "turn", pill: "Your turn", detail: "Your turn." }
+      : { group: "waiting", tone: "waiting", pill: "Their turn", detail: "Waiting for your friend." };
+  }
+  if (game.status === "pending") {
+    return game.players[1] === owner
+      ? { group: "now", tone: "invite", pill: "New request", detail: "Wants to start a game with you." }
+      : { group: "waiting", tone: "waiting", pill: "Invited", detail: "Waiting for them to accept." };
+  }
+  if (game.status === "finished") {
+    const mine = game.state?.players[game.players.indexOf(owner)]?.score;
+    const theirs = game.state?.players[1 - game.players.indexOf(owner)]?.score;
+    const pill = mine === undefined || theirs === undefined ? "Finished" : mine === theirs ? "Tie game" : mine > theirs ? "You won" : "You lost";
+    return { group: "past", tone: "done", pill, detail: "Game complete." };
+  }
+  if (game.status === "declined") return { group: "past", tone: "done", pill: "Declined", detail: "Request declined." };
+  return { group: "now", tone: "alert", pill: game.status === "not-sent" ? "Not sent" : "Needs attention", detail: "This game needs attention." };
+}
+
+function gameCard({ name, sub, status, detail, scores, actions = [] }) {
+  const card = document.createElement("article");
+  card.className = `game-card tone-${status.tone ?? "waiting"}`;
+  card.setAttribute("aria-label", `${name}, ${status.pill}`);
+  const head = document.createElement("div");
+  head.className = "game-card-head";
+  const text = document.createElement("div");
+  text.className = "game-card-title";
+  const title = document.createElement("strong");
+  title.textContent = name;
+  text.append(title);
+  if (sub) {
+    const subline = document.createElement("span");
+    subline.textContent = sub;
+    text.append(subline);
+  }
+  const pill = document.createElement("span");
+  pill.className = "game-pill";
+  pill.textContent = status.pill;
+  head.append(avatarFor(name), text, pill);
+  card.append(head);
+  if (scores) {
+    const row = document.createElement("div");
+    row.className = "game-card-scores";
+    for (const [label, score, leading] of scores) {
+      const cell = document.createElement("span");
+      if (leading) cell.className = "leading";
+      const who = document.createElement("span");
+      who.textContent = label;
+      const points = document.createElement("strong");
+      points.textContent = score;
+      cell.append(who, points);
+      row.append(cell);
+    }
+    card.append(row);
+  }
+  if (detail) {
+    const note = document.createElement("p");
+    note.className = "game-card-detail";
+    note.textContent = detail;
+    card.append(note);
+  }
+  if (actions.length) {
+    const row = document.createElement("div");
+    row.className = "game-card-actions";
+    row.append(...actions);
+    card.append(row);
+  }
+  return card;
+}
+
+function gameGroupHeading(text, count) {
+  const heading = document.createElement("h2");
+  heading.className = "field-label games-group-heading";
+  heading.textContent = text;
+  if (count !== undefined) {
+    const badge = document.createElement("span");
+    badge.className = "games-group-count";
+    badge.textContent = count;
+    heading.append(badge);
+  }
+  return heading;
+}
+
+// Lay out cards so games that need you come first, then waiting games, with finished games tucked away.
+function renderGameGroups(list, entries) {
+  const ordered = entries.map((entry, order) => ({ ...entry, order })).sort((a, b) =>
+    GAME_GROUP_ORDER[a.status.group] - GAME_GROUP_ORDER[b.status.group]
+      || GAME_TONE_ORDER[a.status.tone] - GAME_TONE_ORDER[b.status.tone] || a.order - b.order);
+  const groups = { now: [], waiting: [], past: [] };
+  for (const entry of ordered) groups[entry.status.group ?? "waiting"].push(entry);
+  const nodes = [];
+  if (groups.now.length) nodes.push(gameGroupHeading("Your move", groups.now.length), ...groups.now.map(gameCard));
+  if (groups.waiting.length) nodes.push(gameGroupHeading("Waiting on friends"), ...groups.waiting.map(gameCard));
+  if (!groups.now.length && !groups.waiting.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "No games in progress. Start one below.";
+    nodes.push(empty);
+  }
+  if (groups.past.length) {
+    const past = document.createElement("details");
+    past.className = "past-games";
+    past.open = list.querySelector(".past-games")?.open ?? false;
+    const summary = document.createElement("summary");
+    summary.textContent = `Finished games (${groups.past.length})`;
+    past.append(summary, ...groups.past.map(gameCard));
+    nodes.push(past);
+  }
+  list.replaceChildren(...nodes);
+  const hasGames = groups.now.length + groups.waiting.length > 0;
+  if (newGamePanelHadGames !== hasGames) {
+    $("new-game-panel").open = !hasGames;
+    newGamePanelHadGames = hasGames;
+  }
+}
+
 async function renderOnlineGames(version) {
   const service = gameService;
   const status = $("online-games-status");
@@ -1774,20 +1896,12 @@ async function renderOnlineGames(version) {
       const key = JSON.stringify({ boot: bootSnapshot.games });
       if (key !== onlineListKey) {
         onlineListKey = key;
-        const list = $("online-games-list");
-        list.replaceChildren();
-        for (const game of bootSnapshot.games) {
-          const item = document.createElement("div");
-          item.className = "online-game-item";
-          const title = document.createElement("strong");
-          title.textContent = game.title;
-          item.setAttribute("role", "group");
-          item.setAttribute("aria-label", game.title);
-          const detail = document.createElement("p");
-          detail.textContent = game.detail;
-          item.append(title, detail);
-          list.append(item);
-        }
+        renderGameGroups($("online-games-list"), bootSnapshot.games.map(game => ({
+          name: game.name ?? game.title,
+          sub: game.sub,
+          status: { group: game.group ?? "waiting", tone: game.tone ?? "waiting", pill: game.pill ?? game.detail },
+          detail: game.name ? "" : game.detail
+        })));
       }
       status.textContent = "Opening your saved games…";
       return;
@@ -1839,9 +1953,9 @@ async function renderOnlineGames(version) {
     const key = JSON.stringify({ games: result.games, friends, busy: [...onlineBusy] });
     if (key !== onlineListKey) {
       onlineListKey = key;
-      const list = $("online-games-list");
-      list.replaceChildren();
+      const owner = service.friends.owner;
       const previews = [];
+      const entries = [];
       const peerGames = new Map();
       for (const game of result.games) {
         if (!peerGames.has(game.peer)) peerGames.set(game.peer, []);
@@ -1849,43 +1963,31 @@ async function renderOnlineGames(version) {
       }
       for (const ids of peerGames.values()) ids.sort();
       for (const game of result.games) {
-        const item = document.createElement("div");
-        item.className = "online-game-item";
-        const title = document.createElement("strong");
         const friend = friends.find(person => person.pubkey === game.peer);
+        const name = friend?.name ?? "A friend";
         const ids = peerGames.get(game.peer);
-        const number = ids.length > 1 ? ` ${ids.indexOf(game.id) + 1}` : "";
-        title.textContent = `Game${number} with ${friend?.name ?? "a friend"}`;
-        item.setAttribute("role", "group");
-        item.setAttribute("aria-label", title.textContent);
-        const detail = document.createElement("p");
-        const incoming = game.players[1] === service.friends.owner;
-        const labels = {
-          pending: incoming ? "Game request received." : "Pending acceptance.",
-          active: game.players[game.state.currentPlayer] === service.friends.owner ? "Your turn." : "Waiting for your friend.",
-          declined: "Request declined.",
-          finished: "Game complete."
-        };
-        detail.textContent = game.issue || labels[game.status] || "This game needs attention.";
-        const actions = document.createElement("div");
-        actions.className = "request-actions";
-        if (game.status === "pending" && incoming) {
-          actions.append(
-            onlineButton("Accept", game.id, () => service.respondGame(game.id, "accept")),
-            onlineButton("Decline", game.id, () => service.respondGame(game.id, "decline"))
-          );
+        const number = ids.length > 1 ? `Game ${ids.indexOf(game.id) + 1}` : "";
+        const status = gameCardStatus(game, owner);
+        const sub = [number, game.state ? `Turn ${game.state.turn}` : "Game request"].filter(Boolean).join(" · ");
+        let detail = game.issue || (["invite", "alert"].includes(status.tone) ? status.detail : "");
+        const actions = [];
+        if (game.status === "pending" && game.players[1] === owner) {
+          const accept = onlineButton("Accept", game.id, () => service.respondGame(game.id, "accept"));
+          accept.className = "btn btn-primary";
+          actions.push(accept, onlineButton("Decline", game.id, () => service.respondGame(game.id, "decline")));
         } else if (game.status === "not-sent") {
           const pending = unsent.find(entry => entry.message.body?.gameId === game.id
             && ["game-request", "game-response", "turn"].includes(entry.message.type));
-          if (pending) actions.append(onlineButton("Retry", game.id, () => service.friends.retry(pending.item.id)));
-          else detail.textContent += " Delivery status cannot be recovered on this device.";
+          if (pending) actions.push(onlineButton("Retry", game.id, () => service.friends.retry(pending.item.id)));
+          else detail = `${detail} Delivery status cannot be recovered on this device.`.trim();
         }
-        previews.push({ title: title.textContent, detail: detail.textContent });
+        previews.push({ title: `${number || "Game"} with ${name}`, detail: detail || status.detail,
+          name, sub, group: status.group, tone: status.tone, pill: status.pill });
         if (game.state && game.head) {
           const open = document.createElement("button");
           open.type = "button";
-          open.className = "btn btn-secondary";
-          open.textContent = "Open game";
+          open.className = status.tone === "turn" ? "btn btn-primary" : "btn btn-secondary";
+          open.textContent = status.tone === "turn" ? "Play your turn" : "View board";
           open.addEventListener("click", async () => {
             open.disabled = true;
             try {
@@ -1900,11 +2002,16 @@ async function renderOnlineGames(version) {
               if (open.isConnected) open.disabled = false;
             }
           });
-          actions.append(open);
+          actions.unshift(open);
         }
-        item.append(title, detail, actions);
-        list.append(item);
+        const mine = game.players.indexOf(owner);
+        const scores = game.state && mine >= 0 ? [
+          ["You", game.state.players[mine].score, game.state.players[mine].score > game.state.players[1 - mine].score],
+          [name, game.state.players[1 - mine].score, game.state.players[1 - mine].score > game.state.players[mine].score]
+        ] : null;
+        entries.push({ name, sub, status, detail, scores, actions });
       }
+      renderGameGroups($("online-games-list"), entries);
       saveStartupSnapshot(service, result.games, previews);
     }
     const ready = result.statuses.some(item => item.state === "ready");

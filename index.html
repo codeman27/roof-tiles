@@ -56,18 +56,17 @@
       </div>
     </section>
     <section id="screen-games" class="screen" hidden aria-labelledby="games-heading">
-      <div class="page-heading"><h1 id="games-heading" tabindex="-1">Your games</h1><p>Make time for a friend.</p></div>
-      <section class="panel online-games-panel" aria-labelledby="online-games-heading">
-        <h2 id="online-games-heading">Games with friends</h2>
-        <p>Choose a friend and send a game request. The game starts after they accept.</p>
+      <div class="page-heading"><h1 id="games-heading" tabindex="-1">Your games</h1><p>Pick up where you left off.</p></div>
+      <p id="online-games-status" class="feedback" role="status" aria-live="polite"></p>
+      <div id="online-games-list" class="games-list" aria-label="Your games"></div>
+      <details class="panel new-game-panel" id="new-game-panel">
+        <summary><span class="new-game-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 5v14M5 12h14"/></svg></span><span class="new-game-text"><span class="new-game-title" id="new-game-heading">Start a new game</span><span class="new-game-sub">Invite a friend. It starts when they accept.</span></span></summary>
         <div id="online-games-find-friend" hidden><p>Add a friend first, then come back here to send a game request.</p><button type="button" class="btn btn-secondary" data-goto="friends">Find a friend →</button></div>
-        <form id="online-game-form" hidden>
+        <form id="online-game-form" aria-labelledby="new-game-heading" hidden>
           <fieldset class="friend-picker"><legend class="field-label">Choose a friend</legend><div id="online-game-friend" class="friend-picker-list"></div></fieldset>
           <button type="submit" class="btn btn-primary" id="online-game-send" disabled>Send game request</button>
         </form>
-        <p id="online-games-status" class="feedback" role="status" aria-live="polite"></p>
-        <div id="online-games-list" class="games-list" aria-label="Online game requests"></div>
-      </section>
+      </details>
     </section>
     <section id="screen-board" class="screen" hidden aria-labelledby="board-heading">
       <div class="page-heading compact"><p class="eyebrow" id="board-mode">PASS &amp; PLAY</p><h1 id="board-heading" tabindex="-1">Your word time</h1><p id="game-subtitle">A classic word game, without the rush.</p></div>
@@ -160,7 +159,7 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.10</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.11</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>
