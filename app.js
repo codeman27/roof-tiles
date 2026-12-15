@@ -50,6 +50,14 @@ let exchanging = false;
 let exchangeSelection = new Set();
 let activeScreen = "onboarding";
 let accountRequired = true;
+const navigationSession = `${Date.now()}-${Math.random()}`;
+let navigation = { session: navigationSession, screen: activeScreen, dialog: null, depth: 0 };
+let navigationVersion = 0;
+const navigationDialogs = new Set([
+  "game-menu-dialog", "about-dialog", "game-details-dialog", "rules-dialog",
+  "invite-dialog", "backup-dialog", "restore-dialog", "device-link-dialog"
+]);
+history.replaceState({ ...history.state, roofTilesNavigation: navigation }, "");
 let focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
 let blankTarget = null;
 let confirmAction = null;
@@ -124,14 +132,25 @@ function hideLetters() {
   $("confirm-dialog").close();
   $("blank-dialog").close();
   $("word-dialog").close();
-  $("game-menu-dialog").close();
+  if ($("game-menu-dialog").open) closeNavigationDialog("game-menu-dialog");
   render();
 }
 
-function showScreen(name) {
+function saveNavigation(screen, dialog, mode = "push") {
+  navigationVersion++;
+  navigation = { session: navigationSession, screen, dialog, depth: navigation.depth + (mode === "push" ? 1 : 0) };
+  history[mode === "push" ? "pushState" : "replaceState"]({ ...history.state, roofTilesNavigation: navigation }, "");
+}
+
+function showScreen(name, navigationMode = "push") {
   if (accountRequired && name !== "onboarding") name = "onboarding";
+  else if (!accountRequired && name === "onboarding") name = "home";
+  if (navigationMode !== "none" && (name !== activeScreen || navigation.dialog)) {
+    saveNavigation(name, null, navigationMode);
+  }
   if (activeScreen === "board" && name !== "board") hideLetters();
   activeScreen = name;
+  $("screen-back").hidden = name === "home" || name === "onboarding";
   document.body.classList.toggle("board-screen", name === "board");
   document.body.classList.toggle("playing-board", name === "board" && !$("game-content").hidden);
   ["onboarding", "home", "games", "board", "friends", "profile"].forEach(screen => {
@@ -144,6 +163,72 @@ function showScreen(name) {
   updateMenu();
 }
 
+function goBack() {
+  if (navigation.depth > 0) history.back();
+  else if (activeScreen !== "home" && !accountRequired) showScreen("home", "replace");
+}
+
+function openNavigationDialog(id) {
+  document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+  saveNavigation(activeScreen, id);
+  $(id).showModal();
+}
+
+function closeNavigationDialog(id) {
+  if (id === "restore-dialog" && accountTransition) return;
+  if (navigation.dialog === id && navigation.depth > 0) goBack();
+  else $(id).close();
+}
+
+$("screen-back").addEventListener("click", goBack);
+window.addEventListener("popstate", event => {
+  const target = event.state?.roofTilesNavigation;
+  if (!target || target.session !== navigationSession) return;
+  if (accountTransition) {
+    const dialog = navigation.dialog;
+    navigation = target;
+    saveNavigation(activeScreen, dialog);
+    return;
+  }
+  const openDialog = document.querySelector("dialog[open]");
+  if (openDialog && !navigationDialogs.has(openDialog.id)) {
+    openDialog.close();
+    const dialog = navigation.dialog;
+    navigation = target;
+    saveNavigation(activeScreen, dialog);
+    return;
+  }
+  navigation = target;
+  const version = ++navigationVersion;
+  if (openDialog) openDialog.close();
+  const returningToBoard = target.screen === "board" && activeScreen !== "board";
+  if (returningToBoard && (!onlineGame || !state || !gameService)) {
+    showScreen("games", "replace");
+    reportError("This game is no longer open. Choose it from Your games.");
+    return;
+  }
+  showScreen(target.screen, "none");
+  if (activeScreen !== target.screen) {
+    saveNavigation(activeScreen, null, "replace");
+    return;
+  }
+  if (target.dialog && navigationDialogs.has(target.dialog)) $(target.dialog).showModal();
+  if (returningToBoard) {
+    const service = gameService;
+    const id = onlineGame.id;
+    service.games().then(result => {
+      if (version !== navigationVersion || activeScreen !== "board" || service !== gameService) return;
+      const game = result.games.find(item => item.id === id);
+      if (!game?.state || !game.head) throw new Error("This game is no longer available.");
+      return openOnlineBoard(game, result, "none");
+    }).catch(error => {
+      if (version !== navigationVersion || activeScreen !== "board") return;
+      showScreen("games", "replace");
+      reportError(`Couldn’t open this game: ${error.message}`);
+    });
+  }
+});
+
 function updateMenu() {
   $("game-turn-actions").hidden = activeScreen !== "board" || !state || locked || state.over
     || (onlineGame && !onlineIsTurn());
@@ -153,8 +238,17 @@ function updateMenu() {
 
 document.querySelectorAll("[data-screen], [data-goto]").forEach(button => {
   button.addEventListener("click", () => {
-    $("game-menu-dialog").close();
-    showScreen(button.dataset.screen || button.dataset.goto);
+    const name = button.dataset.screen || button.dataset.goto;
+    if ($("game-menu-dialog").open) {
+      if (name === activeScreen) {
+        closeNavigationDialog("game-menu-dialog");
+        return;
+      }
+      $("game-menu-dialog").close();
+      showScreen(name, "replace");
+    } else {
+      showScreen(name);
+    }
   });
 });
 document.querySelector(".brand").addEventListener("click", event => {
@@ -195,28 +289,29 @@ $("new-game-form")?.addEventListener("submit", event => {
   $("handoff-heading").focus();
 });
 document.querySelectorAll("[data-close]").forEach(button => {
-  button.addEventListener("click", () => $(button.dataset.close).close());
+  button.addEventListener("click", () => {
+    if (navigationDialogs.has(button.dataset.close)) closeNavigationDialog(button.dataset.close);
+    else $(button.dataset.close).close();
+  });
 });
 document.querySelectorAll("[data-back]").forEach(button => {
   button.addEventListener("click", () => {
-    button.closest("dialog").close();
-    $(button.dataset.back).showModal();
-  });
-  button.closest("dialog").addEventListener("cancel", event => {
-    event.preventDefault();
-    button.click();
+    closeNavigationDialog(button.closest("dialog").id);
   });
 });
+for (const id of navigationDialogs) {
+  $(id).addEventListener("cancel", event => {
+    event.preventDefault();
+    closeNavigationDialog(id);
+  });
+}
 document.querySelectorAll("[data-open]").forEach(button => {
   button.addEventListener("click", () => {
-    const previousDialog = button.closest("dialog");
-    document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
     if (button.dataset.open === "rules-dialog") {
-      $("rules-dialog").querySelector("[data-back]").dataset.back = previousDialog?.id || "game-menu-dialog";
       rulesPage = 0;
       renderRules();
     }
-    $(button.dataset.open).showModal();
+    openNavigationDialog(button.dataset.open);
   });
 });
 function renderRules() {
@@ -771,7 +866,7 @@ document.addEventListener("click", event => {
   event.stopImmediatePropagation();
 }, true);
 
-$("game-menu").addEventListener("click", () => $("game-menu-dialog").showModal());
+$("game-menu").addEventListener("click", () => openNavigationDialog("game-menu-dialog"));
 $("board").addEventListener("keydown", event => {
   const index = Number(event.target.dataset.index);
   if (!Number.isInteger(index)) return;
@@ -1246,7 +1341,7 @@ async function applyOnlineBoard(game, result, force = false) {
   }
 }
 
-async function openOnlineBoard(game, result) {
+async function openOnlineBoard(game, result, navigationMode = "push") {
   hideLetters();
   onlineGame = game;
   onlineReady = onlineConnectionReady(result);
@@ -1257,7 +1352,7 @@ async function openOnlineBoard(game, result) {
   pendingDraws = [0, 0];
   focusedCell = Math.floor(state.board.length / 2);
   render();
-  showScreen("board");
+  showScreen("board", navigationMode);
   await applyOnlineBoard(game, result, true);
 }
 
@@ -1821,8 +1916,8 @@ let accountError = "";
 function updateAccountScreen(ready) {
   accountRequired = !ready;
   $("game-menu").hidden = !ready;
-  if (!ready && activeScreen !== "onboarding") showScreen("onboarding");
-  else if (ready && activeScreen === "onboarding") showScreen("home");
+  if (!ready && activeScreen !== "onboarding") showScreen("onboarding", "replace");
+  else if (ready && activeScreen === "onboarding") showScreen("home", "replace");
 }
 
 function profileFeedback(message, isError = false) {
@@ -2150,7 +2245,7 @@ $("join-link-import").addEventListener("click", async () => {
       expectedOwner: current?.event?.pubkey
     });
     accountLease = null;
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(history.state, "", location.pathname + location.search);
     $("join-link-status").textContent = "Account linked. Friends and stats are being checked.";
     closePairingSockets();
     await openAccount();

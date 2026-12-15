@@ -47,6 +47,8 @@ are under About.
 On first launch, create an account or restore an existing encrypted backup.
 After setup, Home welcomes you by name. Share your friend code or find a friend by theirs; once a friend
 request is accepted, send a game request from Your games.
+Use Back to return to the previous screen or menu. Browser back navigation
+also returns through the screens and menus opened in the current session.
 Friends have a public name and four-digit friend code and can search for
 another player by their exact code. If a code matches multiple players, compare
 the verification key shared by your friend through a trusted channel.

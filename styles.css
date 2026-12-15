@@ -299,6 +299,7 @@ dialog .definition-credit { font-size: 13px; }
   .board-wrap { max-height: none; overflow: visible; }
 }
 .game-menu-btn { display: inline-flex; width: auto; min-height: 44px; padding: 8px 12px; font-size: 15px; }
+.header-actions { display: flex; flex: none; align-items: center; gap: 6px; }
 .menu-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
 .menu-heading .text-btn { font-size: 16px; min-width: 48px; }
 .menu-actions { display: grid; gap: 10px; }
