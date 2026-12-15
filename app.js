@@ -28,6 +28,8 @@ window.visualViewport?.addEventListener("resize", resizeApp);
 document.addEventListener("gesturestart", event => event.preventDefault(), { passive: false });
 
 const SAVE_KEY = "wordwell-local-v1";
+const STARTUP_KEY = "roof-tiles-startup-v1";
+let bootSnapshot = window.__roofTilesBoot?.screen === "home" ? window.__roofTilesBoot.snapshot : null;
 let state = null;
 let games = [];
 let selectedGameId = null;
@@ -48,8 +50,9 @@ let placements = [];
 let selected = null;
 let exchanging = false;
 let exchangeSelection = new Set();
-let activeScreen = "onboarding";
-let accountRequired = true;
+let activeScreen = bootSnapshot ? "home" : "onboarding";
+let accountRequired = !bootSnapshot;
+let startupSettled = false;
 let startupAccountSettled = false;
 let dictionarySettled = false;
 let localGamesSettled = false;
@@ -168,12 +171,15 @@ function showScreen(name, navigationMode = "push") {
 }
 
 function finishStartup() {
-  if (!document.body.classList.contains("app-opening") || !startupAccountSettled) return;
+  if (startupSettled || !startupAccountSettled) return;
   if (!accountRequired && friendService && (!dictionarySettled || (gameService && !localGamesSettled))) return;
-  $("app-opening").hidden = true;
-  $("main").setAttribute("aria-busy", "false");
-  document.body.classList.remove("app-opening");
-  document.querySelector(`#screen-${activeScreen} h1`).focus();
+  startupSettled = true;
+  if (document.body.classList.contains("app-opening")) {
+    $("app-opening").hidden = true;
+    $("main").setAttribute("aria-busy", "false");
+    document.body.classList.remove("app-opening");
+    document.querySelector(`#screen-${activeScreen} h1`).focus();
+  }
   if (friendService && !document.hidden) friendService.start();
   if (!accountRequired && !location.hash.startsWith("#pair=") && !$("install-offer").hidden) {
     $("install-dialog").showModal();
@@ -350,29 +356,61 @@ $("rules-next").addEventListener("click", () => {
   $("rules-heading").focus();
 });
 
-function renderHome() {
-  if (!accountRequired && !localGamesLoaded) {
-    $("home-turn").textContent = dictionarySettled && (!gameService || localGamesSettled)
-      ? "Your games could not be opened" : "Opening your saved games…";
-    $("home-turn").title = $("home-turn").textContent;
-    $("home-scores").textContent = "Your saved games have not been checked yet.";
-    $("home-play").textContent = "View your games →";
-    $("home-play").disabled = false;
-    return;
-  }
-  const active = statsGames.filter(game => game.status === "active");
-  const own = active.filter(game => game.players[game.state.currentPlayer] === friendService?.owner);
-  const pending = statsGames.filter(game => game.status === "pending");
-  const attention = statsGames.filter(game => ["not-sent", "incomplete", "invalid", "conflict", "incompatible"].includes(game.status));
+function homeSummary(gameList, owner) {
+  const active = gameList.filter(game => game.status === "active");
+  const own = active.filter(game => game.players[game.state.currentPlayer] === owner);
+  const pending = gameList.filter(game => game.status === "pending");
+  const attention = gameList.filter(game => ["not-sent", "incomplete", "invalid", "conflict", "incompatible"].includes(game.status));
   const count = active.length + pending.length;
-  $("home-turn").textContent = attention.length ? `${attention.length} ${attention.length === 1 ? "game needs" : "games need"} attention`
+  const turn = attention.length ? `${attention.length} ${attention.length === 1 ? "game needs" : "games need"} attention`
     : own.length ? `${own.length} ${own.length === 1 ? "game needs" : "games need"} your turn`
     : pending.length ? `${pending.length} ${pending.length === 1 ? "invitation" : "invitations"} pending`
       : active.length ? "Waiting for a friend" : "Make yourself at home";
-  $("home-turn").title = $("home-turn").textContent;
+  return {
+    turn,
+    scores: count ? "Pick up where you left off." : "Ready when you are.",
+    play: count || gameList.length ? "View your games →" : "Start a game →"
+  };
+}
+
+function saveStartupSnapshot(service, gameList, previews) {
+  bootSnapshot = null;
+  try {
+    localStorage.setItem(STARTUP_KEY, JSON.stringify({
+      version: 1,
+      owner: service.friends.owner,
+      name: service.friends.profile.name,
+      code: service.friends.profile.code,
+      home: homeSummary(gameList, service.friends.owner),
+      games: previews
+    }));
+  } catch {}
+}
+
+function clearStartupSnapshot() {
+  bootSnapshot = null;
+  try { localStorage.removeItem(STARTUP_KEY); } catch {}
+}
+
+function renderHome() {
+  if (!accountRequired && !localGamesLoaded) {
+    const failed = dictionarySettled && (!gameService || localGamesSettled);
+    const preview = !failed && bootSnapshot?.home;
+    $("home-turn").textContent = preview ? preview.turn
+      : failed ? "Your games could not be opened" : "Opening your saved games…";
+    $("home-turn").title = $("home-turn").textContent;
+    $("ready-heading").textContent = "A word with a friend";
+    $("home-scores").textContent = preview ? preview.scores : "Your saved games have not been checked yet.";
+    $("home-play").textContent = preview ? preview.play : "View your games →";
+    $("home-play").disabled = false;
+    return;
+  }
+  const summary = homeSummary(statsGames, friendService?.owner);
+  $("home-turn").textContent = summary.turn;
+  $("home-turn").title = summary.turn;
   $("ready-heading").textContent = "A word with a friend";
-  $("home-scores").textContent = count ? "Pick up where you left off." : "Ready when you are.";
-  $("home-play").textContent = count || statsGames.length ? "View your games →" : "Start a game →";
+  $("home-scores").textContent = summary.scores;
+  $("home-play").textContent = summary.play;
   $("home-play").disabled = false;
 }
 
@@ -1559,6 +1597,28 @@ async function renderOnlineGames(version) {
     delete select.dataset.optionsKey;
     $("online-game-send").disabled = true;
     $("online-games-find-friend").hidden = true;
+    if (!dictionarySettled && bootSnapshot?.games?.length) {
+      const key = JSON.stringify({ boot: bootSnapshot.games });
+      if (key !== onlineListKey) {
+        onlineListKey = key;
+        const list = $("online-games-list");
+        list.replaceChildren();
+        for (const game of bootSnapshot.games) {
+          const item = document.createElement("div");
+          item.className = "online-game-item";
+          const title = document.createElement("strong");
+          title.textContent = game.title;
+          item.setAttribute("role", "group");
+          item.setAttribute("aria-label", game.title);
+          const detail = document.createElement("p");
+          detail.textContent = game.detail;
+          item.append(title, detail);
+          list.append(item);
+        }
+      }
+      status.textContent = "Opening your saved games…";
+      return;
+    }
     $("online-games-list").replaceChildren();
     onlineListKey = "";
     status.textContent = !globalThis.crypto?.subtle ? "Online games need a secure HTTPS connection."
@@ -1608,6 +1668,7 @@ async function renderOnlineGames(version) {
       onlineListKey = key;
       const list = $("online-games-list");
       list.replaceChildren();
+      const previews = [];
       const peerGames = new Map();
       for (const game of result.games) {
         if (!peerGames.has(game.peer)) peerGames.set(game.peer, []);
@@ -1646,6 +1707,7 @@ async function renderOnlineGames(version) {
           if (pending) actions.append(onlineButton("Retry", game.id, () => service.friends.retry(pending.item.id)));
           else detail.textContent += " Delivery status cannot be recovered on this device.";
         }
+        previews.push({ title: title.textContent, detail: detail.textContent });
         if (game.state && game.head) {
           const open = document.createElement("button");
           open.type = "button";
@@ -1670,6 +1732,7 @@ async function renderOnlineGames(version) {
         item.append(title, detail, actions);
         list.append(item);
       }
+      saveStartupSnapshot(service, result.games, previews);
     }
     const ready = result.statuses.some(item => item.state === "ready");
     const connection = result.incomplete ? "Some friend history is missing or unconfirmed."
@@ -1841,7 +1904,7 @@ function syncFriendService(profile) {
   if (!friendService && profile?.status === "ready") {
     try {
       friendService = new FriendService(profile, { onChange: renderFriends });
-      if (!document.hidden && !document.body.classList.contains("app-opening")) friendService.start();
+      if (!document.hidden && startupSettled) friendService.start();
     } catch (error) {
       socialNotice = error.message;
     }
@@ -2000,6 +2063,8 @@ function profileFeedback(message, isError = false) {
 
 function renderProfile(message = "", isError = false) {
   if (!accountLease || accountTransition) {
+    if (accountOpening && !startupAccountSettled && bootSnapshot) return;
+    bootSnapshot = null;
     updateAccountScreen(false);
     $("profile-setup").hidden = false;
     $("profile-ready").hidden = true;
@@ -2017,6 +2082,7 @@ function renderProfile(message = "", isError = false) {
   try {
     profile = readProfile();
   } catch (error) {
+    clearStartupSnapshot();
     updateAccountScreen(false);
     $("profile-setup").hidden = false;
     $("profile-ready").hidden = true;
@@ -2027,6 +2093,7 @@ function renderProfile(message = "", isError = false) {
     return;
   }
   const ready = profile?.status === "ready";
+  if (!ready) clearStartupSnapshot();
   if (ready) $("home-heading").textContent = `Welcome, ${profile.name}!`;
   updateAccountScreen(ready);
   $("profile-setup").hidden = ready;
@@ -2499,7 +2566,7 @@ window.addEventListener("storage", event => {
 document.addEventListener("visibilitychange", () => {
   if (!friendService) return;
   if (document.hidden) friendService.stop();
-  else if (!document.body.classList.contains("app-opening")) friendService.start();
+  else if (startupSettled) friendService.start();
 });
 openAccount().finally(() => {
   handleIncomingPairing();

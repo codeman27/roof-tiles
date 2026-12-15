@@ -47,10 +47,11 @@ are under About.
 On first launch, create an account or restore an existing encrypted backup.
 After setup, Home welcomes you by name. Share your friend code or find a friend by theirs; once a friend
 request is accepted, send a game request from Your games.
-On reopening, a neutral opening screen stays visible until the saved account
-and local game history are ready, rather than flashing account setup or an
-empty game list. Relay updates continue in the background; opening saved
-games does not wait for a network connection.
+On reopening, a cached local startup summary renders Home immediately on the
+first paint while the account, dictionary, local game history, and relay
+connections finish verifying in the background. If no cached summary exists
+yet, a neutral opening screen stays visible until local data is ready, rather
+than flashing account setup or an empty game list.
 Use Back to return to the previous screen or menu. Browser back navigation
 also returns through the screens and menus opened in the current session.
 Friends have a public name and four-digit friend code and can search for
