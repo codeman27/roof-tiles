@@ -1678,6 +1678,18 @@ function friendAction(label, action) {
   return button;
 }
 
+function initial(name) {
+  return [...(name ?? "").trim()][0]?.toUpperCase() || "?";
+}
+
+function avatarFor(name) {
+  const avatar = document.createElement("span");
+  avatar.className = "avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = initial(name);
+  return avatar;
+}
+
 function friendInfo(person) {
   const info = document.createElement("details");
   info.className = "friend-info";
@@ -1713,7 +1725,7 @@ function renderFriends() {
         const item = document.createElement("li");
         const name = document.createElement("strong");
         name.textContent = friend.name;
-        item.append(name, friendInfo(friend));
+        item.append(avatarFor(friend.name), name, friendInfo(friend));
         $("friends-list").append(item);
       }
       $("friends-empty").hidden = state.friends.length > 0;
@@ -1745,7 +1757,7 @@ function renderFriends() {
         } else if (request.outgoing && request.delivery === "not-sent") {
           actions.append(friendAction("Retry request", () => friendService.retry(request.id)));
         }
-        item.append(content, actions);
+        item.append(avatarFor(name.textContent), content, actions);
         $("friend-requests").append(item);
       }
       $("requests-empty").hidden = requests.length > 0;
@@ -1969,9 +1981,13 @@ function renderProfile(message = "", isError = false) {
   if (ready) {
     $("profile-name").textContent = profile.name;
     $("profile-code").textContent = profile.code;
+    $("menu-player-name").textContent = profile.name;
+    $("menu-player-code").textContent = profile.code;
+    $("profile-avatar").textContent = $("menu-avatar").textContent = initial(profile.name);
     $("profile-public-key").textContent = publicKeyCode(profile.event.pubkey);
     $("profile-retry").hidden = profile.publishedTo.length === PROFILE_RELAYS.length;
   }
+  $("menu-player").hidden = !ready;
   if (!message && profile?.status === "pending") {
     message = "Your name is saved here, but it still needs to connect. Choose Finish setting up to retry.";
   } else if (!message && ready && profile.publishedTo.length < PROFILE_RELAYS.length) {

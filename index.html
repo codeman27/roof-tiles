@@ -16,10 +16,10 @@
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
-    <a class="brand" href="#home" aria-label="Roof Tiles home"><img class="brand-logo" src="brand-logo.png" width="40" height="44" alt="">roof tiles<span class="brand-dot">.</span></a>
+    <a class="brand" href="#home" aria-label="Roof Tiles home"><img class="brand-logo" src="brand-logo.png" width="40" height="44" alt=""><span class="brand-name">roof tiles<span class="brand-dot">.</span></span></a>
     <div class="header-actions">
-      <button type="button" class="game-menu-btn btn btn-secondary" id="screen-back" hidden>← Back</button>
-      <button type="button" class="game-menu-btn btn btn-secondary" id="game-menu" aria-haspopup="dialog" aria-controls="game-menu-dialog" hidden>Menu <span aria-hidden="true">☰</span></button>
+      <button type="button" class="icon-btn" id="screen-back" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14.5 6-6 6 6 6"/></svg><span class="icon-btn-label">Back</span></button>
+      <button type="button" class="icon-btn" id="game-menu" aria-haspopup="dialog" aria-controls="game-menu-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 7h15M4.5 12h15M4.5 17h9"/></svg><span class="icon-btn-label">Menu</span></button>
     </div>
   </header>
   <aside id="install-offer" class="install-offer" aria-label="Get the app" hidden><span id="install-offer-copy">Your game, one tap away.</span><button type="button" class="btn btn-secondary" id="open-install" aria-haspopup="dialog" aria-controls="install-dialog">Add app</button></aside>
@@ -51,7 +51,7 @@
           <button type="button" class="btn btn-primary" id="home-play">Start a game <span aria-hidden="true">→</span></button>
           <p class="quiet-note">No rush. Your turn will be here.</p>
         </section>
-        <button type="button" class="home-friend-card" data-goto="friends"><span class="little-star" aria-hidden="true">✳</span><span class="friend-card-title">Find a friend.</span><span class="friend-card-copy">Share your friend code or enter theirs.</span><span class="friend-card-link"><span class="friend-card-link-text">Go to friends</span><span aria-hidden="true">→</span></span></button>
+        <button type="button" class="home-friend-card" data-goto="friends"><span class="little-star" aria-hidden="true">✳</span><span class="friend-card-text"><span class="friend-card-title">Find a friend</span><span class="friend-card-copy">Share your friend code or enter theirs.</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9.5 6 6 6-6 6"/></svg></button>
       </div>
     </section>
     <section id="screen-games" class="screen" hidden aria-labelledby="games-heading">
@@ -116,12 +116,15 @@
     <section id="screen-profile" class="screen" hidden aria-labelledby="profile-page-heading">
       <div class="page-heading"><h1 id="profile-page-heading" tabindex="-1">Profile</h1><p>Your name, friend code and word time.</p></div>
       <section class="panel your-code" id="profile-ready" aria-labelledby="profile-heading" hidden>
-        <h2 id="profile-heading">Your name</h2>
-        <p id="profile-name"></p>
-        <h3>Your friend code</h3>
-        <code class="friend-code" id="profile-code"></code>
-        <button type="button" class="text-btn" id="copy-friend-code">Copy friend code</button>
-        <p>Share your code so friends can find you.</p>
+        <div class="profile-identity">
+          <span class="avatar" id="profile-avatar" aria-hidden="true"></span>
+          <div><h2 id="profile-heading" class="field-label">Your name</h2><p id="profile-name" class="profile-name"></p></div>
+        </div>
+        <div class="code-card">
+          <h3 class="field-label">Your friend code</h3>
+          <div class="code-row"><code class="friend-code" id="profile-code"></code><button type="button" class="btn btn-secondary btn-small" id="copy-friend-code">Copy</button></div>
+          <p>Share your code so friends can find you.</p>
+        </div>
       </section>
       <p id="profile-feedback" class="feedback profile-feedback" role="status" hidden></p>
       <h2 class="profile-stats-heading">Your stats</h2>
@@ -158,10 +161,16 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.3</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
-  <dialog id="game-menu-dialog" aria-labelledby="game-menu-heading">
-    <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="text-btn" data-close="game-menu-dialog">Done</button></div>
-    <nav class="menu-actions" aria-label="Main navigation"><button type="button" class="btn btn-secondary" data-screen="home" aria-pressed="true">Home</button><button type="button" class="btn btn-secondary" data-screen="friends" aria-pressed="false">Friends</button><button type="button" class="btn btn-secondary" data-screen="profile" aria-pressed="false">Profile</button><button type="button" class="btn btn-secondary" data-open="about-dialog">About</button></nav>
+  <footer class="build-info"><span><span id="app-version">v0.4.4</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
+    <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
+    <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>
+    <nav class="menu-nav" aria-label="Main navigation">
+      <button type="button" class="menu-item" data-screen="home" aria-pressed="true"><span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M4 11 12 4.5 20 11v8a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg></span><span class="menu-text"><span class="menu-title">Home</span><span class="menu-sub">Your games and turns</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9.5 6 6 6-6 6"/></svg></button>
+      <button type="button" class="menu-item" data-screen="friends" aria-pressed="false"><span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M15.5 4.3a3.5 3.5 0 0 1 0 6.4M18 14a6.5 6.5 0 0 1 3.5 6"/></svg></span><span class="menu-text"><span class="menu-title">Friends</span><span class="menu-sub">Friend codes and requests</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9.5 6 6 6-6 6"/></svg></button>
+      <button type="button" class="menu-item" data-screen="profile" aria-pressed="false"><span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg></span><span class="menu-text"><span class="menu-title">Profile</span><span class="menu-sub">Stats and account</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9.5 6 6 6-6 6"/></svg></button>
+      <button type="button" class="menu-item" data-open="about-dialog"><span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.6v.1"/></svg></span><span class="menu-text"><span class="menu-title">About</span><span class="menu-sub">How to play and the dictionary</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9.5 6 6 6-6 6"/></svg></button>
+    </nav>
   </dialog>
   <dialog id="game-details-dialog" aria-labelledby="game-details-heading"><div class="menu-heading"><h2 id="game-details-heading">Game details</h2><button type="button" class="text-btn" data-back="about-dialog">Back</button></div><p id="last-move">No game started yet.</p><p id="bag-count"></p></dialog>
   <dialog id="invite-dialog" aria-labelledby="invite-heading">

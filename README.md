@@ -117,6 +117,11 @@ a unique offline-cache name for each build. It bundles the browser code and
 includes `third-party-licenses.txt` for its dependencies. The displayed time is
 localized to the player's device and does not change on reload.
 
+The interface uses self-hosted Fraunces (headings and tiles) and Figtree (text)
+from `fonts/`, both under the SIL Open Font License; see
+[`fonts/fonts-license.txt`](fonts/fonts-license.txt). They are cached for
+offline play like the other app assets.
+
 ## Dictionary
 
 The offline dictionary combines **282,205** lowercase ASCII words of 2-15
