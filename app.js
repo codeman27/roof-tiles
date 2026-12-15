@@ -76,6 +76,132 @@ let suppressBoardClick = false;
 let pendingDraws = [0, 0];
 let drawTimer = null;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const MOTION_EASE = "cubic-bezier(.2, .8, .2, 1)";
+const TILE_MOTION_MS = 280;
+const BOARD_ZOOM_MS = TILE_MOTION_MS;
+const DRAW_INTERVAL_MS = 120;
+const PLAYED_TILE_MS = 360;
+const tileFlights = new Set();
+let boardSnapshot = null;
+let boardArrivals = null;
+let moveBadgeKey = "";
+
+function motionAllowed() {
+  return !reducedMotion.matches && typeof Element.prototype.animate === "function";
+}
+
+function tileMotionFrom(element) {
+  if (!element?.isConnected) return null;
+  const rect = element.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const style = getComputedStyle(element);
+  return { rect, fontSize: style.fontSize, borderRadius: style.borderRadius };
+}
+
+function clearTileFlights() {
+  for (const animation of [...tileFlights]) animation.cancel();
+}
+
+function settleTile(target, delay = 0) {
+  if (!target || !motionAllowed()) return;
+  target.animate([
+    { scale: "1.08", filter: "drop-shadow(0 8px 10px rgb(48 38 20 / .25))" },
+    { scale: "1", filter: "drop-shadow(0 0 0 rgb(48 38 20 / 0))" }
+  ], { duration: 180, delay, easing: MOTION_EASE, fill: "backwards" });
+}
+
+// Move a temporary copy so tiles can travel between the rack, board, and drag layer.
+function flyTile(target, from, { delay = 0 } = {}) {
+  if (!target?.isConnected || !from?.rect || !motionAllowed()) return;
+  const to = target.getBoundingClientRect();
+  if (!to.width || !to.height) return;
+  const travel = Math.hypot(from.rect.left - to.left, from.rect.top - to.top)
+    + Math.abs(from.rect.width - to.width) + Math.abs(from.rect.height - to.height);
+  if (travel < 3) {
+    settleTile(target, delay);
+    return;
+  }
+  const targetStyle = getComputedStyle(target);
+  const flyer = target.cloneNode(true);
+  flyer.querySelector(".move-badge")?.remove();
+  flyer.classList.remove("tile-landing", "feedback-anchor", "tile-drop-target", "drag-origin", "tile-arriving");
+  flyer.classList.add("tile-flight");
+  flyer.removeAttribute("data-index");
+  flyer.removeAttribute("data-rack-index");
+  flyer.removeAttribute("aria-describedby");
+  flyer.setAttribute("aria-hidden", "true");
+  flyer.setAttribute("aria-pressed", "false");
+  flyer.tabIndex = -1;
+  Object.assign(flyer.style, {
+    left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`,
+    fontSize: targetStyle.fontSize, borderRadius: targetStyle.borderRadius
+  });
+  document.body.append(flyer);
+  target.classList.add("tile-landing");
+  const animation = flyer.animate([
+    {
+      left: `${from.rect.left}px`, top: `${from.rect.top}px`, width: `${from.rect.width}px`, height: `${from.rect.height}px`,
+      fontSize: from.fontSize, borderRadius: from.borderRadius, scale: "1.04",
+      filter: "drop-shadow(0 12px 14px rgb(48 38 20 / .28))"
+    },
+    {
+      left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`,
+      fontSize: targetStyle.fontSize, borderRadius: targetStyle.borderRadius, scale: "1",
+      filter: "drop-shadow(0 0 0 rgb(48 38 20 / 0))"
+    }
+  ], { duration: TILE_MOTION_MS, delay, easing: MOTION_EASE, fill: "backwards" });
+  tileFlights.add(animation);
+  const finish = () => {
+    tileFlights.delete(animation);
+    flyer.remove();
+    target.classList.remove("tile-landing");
+  };
+  animation.finished.then(finish, finish);
+}
+
+function animateRackSelection(previous, next) {
+  if (!motionAllowed()) return;
+  const rack = $("rack");
+  if (previous !== null && previous !== next) {
+    rack.querySelector(`[data-rack-index="${previous}"]`)?.animate([{ translate: "0 -4px" }, { translate: "0 0" }],
+      { duration: 150, easing: MOTION_EASE });
+  }
+  if (next !== null && next !== previous) {
+    rack.querySelector(`[data-rack-index="${next}"]`)?.animate([{ translate: "0 4px" }, { translate: "0 0" }],
+      { duration: 170, easing: MOTION_EASE });
+  }
+}
+
+function boardMotionKey() {
+  return onlineGame?.id ?? selectedGameId ?? "local";
+}
+
+function animatePlayedTiles(board) {
+  const key = boardMotionKey();
+  const letters = state.board.map(tile => tile?.letter ?? "");
+  const now = performance.now();
+  if (boardSnapshot?.key === key && boardSnapshot.letters.length === letters.length) {
+    const added = letters.flatMap((letter, index) => letter && !boardSnapshot.letters[index] ? [index] : []);
+    if (added.length) boardArrivals = { key, start: now, indices: added };
+  }
+  boardSnapshot = { key, letters };
+  if (!motionAllowed() || boardArrivals?.key !== key) return;
+  const elapsed = now - boardArrivals.start;
+  const totalDuration = PLAYED_TILE_MS + Math.max(0, boardArrivals.indices.length - 1) * 55;
+  if (elapsed >= totalDuration) {
+    boardArrivals = null;
+    return;
+  }
+  boardArrivals.indices.forEach((index, order) => {
+    const cell = board.children[index];
+    if (!cell || !state.board[index]) return;
+    const animation = cell.animate([
+      { opacity: 0, scale: "1.16", filter: "drop-shadow(0 10px 12px rgb(48 38 20 / .25))" },
+      { opacity: 1, scale: "1", filter: "drop-shadow(0 0 0 rgb(48 38 20 / 0))" }
+    ], { duration: PLAYED_TILE_MS, delay: order * 55, easing: MOTION_EASE, fill: "backwards" });
+    animation.currentTime = elapsed;
+  });
+}
 const RULES = [
   ["Place your letters", "Tap a rack letter, then a board square, or drag it there. The board zooms in after your first letter; drag an empty area to see the rest. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile to recall it, use the undo button to recall letters one at a time, or use Recall letters to take them all back. Your first word must cross the center star and have at least two letters."],
   ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
@@ -121,6 +247,7 @@ function onlineCanAct() {
 }
 
 function clearDraft() {
+  clearTileFlights();
   cancelTileDrag();
   cancelBoardPan();
   placements = [];
@@ -521,7 +648,8 @@ function render() {
   if (!state.over && (!onlineGame || (onlineIsTurn() && !locked && !onlineBoardLoading && !onlineBoardError))) renderRack();
 }
 
-function renderBoard() {
+function renderBoard({ deferZoom = false } = {}) {
+  clearTileFlights();
   cancelTileDrag();
   const board = $("board");
   board.replaceChildren();
@@ -558,6 +686,7 @@ function renderBoard() {
     }
     board.append(cell);
   }
+  animatePlayedTiles(board);
   const viewport = boardViewport;
   const wasZoomed = viewport.classList.contains("zoomed");
   const isZoomed = placements.length > 0;
@@ -569,22 +698,27 @@ function renderBoard() {
     viewport.scrollLeft += cell.left + cell.width / 2 - (bounds.left + bounds.width / 2);
     viewport.scrollTop += cell.top + cell.height / 2 - (bounds.top + bounds.height / 2);
   }
-  if (isZoomed !== wasZoomed && oldRect.width > 0 && !reducedMotion.matches) animateZoom(oldRect);
+  const zoomFrom = isZoomed !== wasZoomed && oldRect.width > 0 ? oldRect : null;
+  if (!deferZoom) animateZoom(zoomFrom);
+  return zoomFrom;
 }
 
 // Animate from the previous on-screen board rect to the new one with a transform, since the layout change is instant.
 function animateZoom(oldRect) {
+  if (!oldRect || !motionAllowed()) return;
   const board = $("board");
   const rect = board.getBoundingClientRect();
+  if (!rect.width) return;
   const scale = oldRect.width / rect.width;
   board.getAnimations().forEach(animation => animation.cancel());
   board.animate([
     { transformOrigin: "0 0", transform: `translate(${oldRect.left - rect.left}px, ${oldRect.top - rect.top}px) scale(${scale})` },
     { transformOrigin: "0 0", transform: "none" }
-  ], { duration: 180, easing: "ease-out" });
+  ], { duration: BOARD_ZOOM_MS, easing: MOTION_EASE });
 }
 
 function renderRack() {
+  clearTileFlights();
   cancelTileDrag();
   const rack = $("rack");
   rack.replaceChildren();
@@ -616,6 +750,8 @@ function renderRack() {
     score.setAttribute("aria-hidden", "true");
     button.append(score);
     button.addEventListener("click", () => {
+      const previous = exchanging ? null : selected;
+      const wasExchanging = exchangeSelection.has(rackIndex);
       if (exchanging) {
         if (exchangeSelection.has(rackIndex)) exchangeSelection.delete(rackIndex);
         else exchangeSelection.add(rackIndex);
@@ -623,6 +759,8 @@ function renderRack() {
         selected = selected === rackIndex ? null : rackIndex;
       }
       renderRack();
+      if (exchanging) animateRackSelection(wasExchanging ? rackIndex : null, wasExchanging ? null : rackIndex);
+      else animateRackSelection(previous, selected);
       rack.querySelector(`[data-rack-index="${rackIndex}"]`)?.focus({ preventScroll: true });
       announce(exchanging
         ? `${exchangeSelection.size} letters selected to exchange.`
@@ -678,7 +816,7 @@ function revealDrawnTile() {
   const rackIndex = state.players[state.currentPlayer].rack.length - pendingDraws[state.currentPlayer] - 1;
   $("rack").querySelector(`[data-rack-index="${rackIndex}"]`)?.classList.add("tile-arriving");
   if (drawingTiles()) {
-    drawTimer = setTimeout(revealDrawnTile, 300);
+    drawTimer = setTimeout(revealDrawnTile, DRAW_INTERVAL_MS);
   } else {
     announce("Your letters are ready.");
     $("rack").querySelector("button")?.focus({ preventScroll: true });
@@ -694,7 +832,7 @@ function startTileDraw() {
     return;
   }
   announce("Drawing your letters…");
-  drawTimer = setTimeout(revealDrawnTile, 300);
+  drawTimer = setTimeout(revealDrawnTile, 180);
 }
 
 function updatePreview() {
@@ -717,9 +855,14 @@ function updatePreview() {
     const badge = document.createElement("span");
     badge.className = `move-badge ${result ? (result.valid ? "valid" : "invalid") : "pending"}`;
     badge.textContent = result ? (result.valid ? result.score : "!") : "…";
+    const key = `${index}:${badge.className}:${badge.textContent}`;
+    if (key !== moveBadgeKey && motionAllowed()) badge.classList.add("badge-enter");
+    moveBadgeKey = key;
     badge.setAttribute("aria-hidden", "true");
     anchor.classList.add("feedback-anchor");
     anchor.append(badge);
+  } else {
+    moveBadgeKey = "";
   }
   $("play-word").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
   $("play-word").disabled = drawingTiles() || !onlineCanAct() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
@@ -841,8 +984,19 @@ document.addEventListener("pointermove", event => {
     drag.ghost.style.height = `${drag.height}px`;
     document.body.append(drag.ghost);
     drag.source.classList.add("drag-origin");
+    drag.liftFrom = bounds;
   }
   const point = positionTileDrag(event, drag);
+  if (drag.liftFrom) {
+    const ghost = drag.ghost.getBoundingClientRect();
+    if (motionAllowed()) {
+      drag.ghost.animate([
+        { translate: `${drag.liftFrom.left - ghost.left}px ${drag.liftFrom.top - ghost.top}px`, scale: "1" },
+        { translate: "0 0", scale: "1.06" }
+      ], { duration: 150, easing: MOTION_EASE });
+    }
+    drag.liftFrom = null;
+  }
   drag.target = tileDropTarget(point.x, point.y);
   showTileDropTarget(drag.target, drag);
 }, { passive: false });
@@ -853,28 +1007,32 @@ document.addEventListener("pointerup", event => {
   // Keep the last visible target even if the pointer shifts as it lifts.
   const target = drag.active ? drag.target : null;
   const allowed = canDropTile(target, drag);
+  const from = drag.active ? tileMotionFrom(drag.ghost) : null;
   cancelTileDrag();
   if (!drag.active) return;
   event.preventDefault();
   if (!allowed) {
+    flyTile(drag.source, from);
     announce("That spot isn’t available. Drop on an empty square, or return an unplayed letter to the shelf.", true);
   } else if (target === $("rack-shelf")) {
     if (drag.originIndex === null) {
+      flyTile(drag.source, from);
       announce("Letter left on the shelf.");
     } else {
-      recallTile(placements.find(tile => tile.rackIndex === drag.rackIndex));
+      recallTile(placements.find(tile => tile.rackIndex === drag.rackIndex), from);
       $("rack").querySelector(`[data-rack-index="${drag.rackIndex}"]`).focus({ preventScroll: true });
     }
   } else {
     const index = Number(target.dataset.index);
     if (index === drag.originIndex) {
+      flyTile(drag.source, from);
       announce("Letter left on that square.");
       return;
     }
     focusedCell = index;
     const draft = placements.find(tile => tile.rackIndex === drag.rackIndex);
-    if (draft) placeTile(index, drag.rackIndex, draft.letter);
-    else requestPlacement(index, drag.rackIndex);
+    if (draft) placeTile(index, drag.rackIndex, draft.letter, from);
+    else requestPlacement(index, drag.rackIndex, from);
   }
 });
 document.addEventListener("pointercancel", event => {
@@ -964,12 +1122,12 @@ $("board").addEventListener("click", event => {
   }
   const draft = placements.find(tile => tile.index === index);
   if (draft) {
-    recallTile(draft);
+    recallTile(draft, tileMotionFrom(cell));
     $("board").querySelector(`[data-index="${index}"]`).focus({ preventScroll: true });
   } else if (selected === null) {
     announce("Choose a letter from your rack first.", true);
   } else {
-    requestPlacement(index, selected);
+    requestPlacement(index, selected, tileMotionFrom($("rack").querySelector(`[data-rack-index="${selected}"]`)));
   }
 });
 
@@ -1052,33 +1210,39 @@ async function showDefinition(word) {
 }
 $("word-dialog").addEventListener("close", () => { definitionRequest++; });
 
-function recallTile(tile) {
+function recallTile(tile, from = null) {
   placements = placements.filter(placement => placement.rackIndex !== tile.rackIndex);
   selected = tile.rackIndex;
-  renderBoard();
+  const zoomFrom = renderBoard({ deferZoom: true });
   renderRack();
+  flyTile($("rack").querySelector(`[data-rack-index="${tile.rackIndex}"]`), from);
+  animateZoom(zoomFrom);
   announce("Letter recalled and selected. Choose another square.");
 }
 
-function requestPlacement(index, rackIndex) {
+function requestPlacement(index, rackIndex, from = null) {
   if (state.players[state.currentPlayer].rack[rackIndex] === "?") {
     selected = rackIndex;
     renderRack();
     blankTarget = { index, rackIndex };
     $("blank-dialog").showModal();
   } else {
-    placeTile(index, rackIndex, state.players[state.currentPlayer].rack[rackIndex]);
+    placeTile(index, rackIndex, state.players[state.currentPlayer].rack[rackIndex], from);
   }
 }
 
-function placeTile(index, rackIndex, letter) {
+function placeTile(index, rackIndex, letter, from = null) {
   placements = placements.filter(tile => tile.rackIndex !== rackIndex);
   placements.push({ index, rackIndex, letter });
   selected = null;
-  renderBoard();
+  const zoomFrom = renderBoard({ deferZoom: true });
   renderRack();
+  const cell = $("board").querySelector(`[data-index="${index}"]`);
+  if (from) flyTile(cell, from);
+  else settleTile(cell);
+  animateZoom(zoomFrom);
   announce(`${letter} placed. Choose another letter, or play your word.`);
-  $("board").querySelector(`[data-index="${index}"]`).focus({ preventScroll: true });
+  cell.focus({ preventScroll: true });
 }
 "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(letter => {
   const button = document.createElement("button");
@@ -1096,14 +1260,22 @@ function placeTile(index, rackIndex, letter) {
 $("blank-dialog").addEventListener("close", () => { blankTarget = null; });
 
 $("board-clear").addEventListener("click", () => {
+  const flights = placements.map(tile => ({
+    rackIndex: tile.rackIndex,
+    from: tileMotionFrom($("board").querySelector(`[data-index="${tile.index}"]`))
+  }));
+  const zoomFrom = boardViewport.classList.contains("zoomed") ? $("board").getBoundingClientRect() : null;
   clearDraft();
-  renderBoard();
+  renderBoard({ deferZoom: true });
   renderRack();
+  flights.forEach((flight, order) => flyTile($("rack").querySelector(`[data-rack-index="${flight.rackIndex}"]`), flight.from, { delay: order * 35 }));
+  animateZoom(zoomFrom);
   announce("");
 });
 $("undo-letter").addEventListener("click", () => {
   if (exchanging || !placements.length) return;
-  recallTile(placements[placements.length - 1]);
+  const tile = placements[placements.length - 1];
+  recallTile(tile, tileMotionFrom($("board").querySelector(`[data-index="${tile.index}"]`)));
 });
 function commit(nextState, drawnCount = 0) {
   pendingDraws[state.currentPlayer] = drawnCount;
