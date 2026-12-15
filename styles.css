@@ -51,6 +51,7 @@
 /* ---------- Base ---------- */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.app-opening .screen, .app-opening .header-actions, .app-opening #install-offer { display: none; }
 body {
   margin: 0;
   height: var(--app-height, 100dvh);

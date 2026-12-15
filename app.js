@@ -50,6 +50,10 @@ let exchanging = false;
 let exchangeSelection = new Set();
 let activeScreen = "onboarding";
 let accountRequired = true;
+let startupAccountSettled = false;
+let dictionarySettled = false;
+let localGamesSettled = false;
+let localGamesLoaded = false;
 const navigationSession = `${Date.now()}-${Math.random()}`;
 let navigation = { session: navigationSession, screen: activeScreen, dialog: null, depth: 0 };
 let navigationVersion = 0;
@@ -159,8 +163,21 @@ function showScreen(name, navigationMode = "push") {
   document.querySelectorAll("[data-screen]").forEach(button => {
     button.setAttribute("aria-pressed", String(button.dataset.screen === name || (button.dataset.screen === "home" && name === "games")));
   });
-  document.querySelector(`#screen-${name} h1`).focus();
+  if (!document.body.classList.contains("app-opening")) document.querySelector(`#screen-${name} h1`).focus();
   updateMenu();
+}
+
+function finishStartup() {
+  if (!document.body.classList.contains("app-opening") || !startupAccountSettled) return;
+  if (!accountRequired && friendService && (!dictionarySettled || (gameService && !localGamesSettled))) return;
+  $("app-opening").hidden = true;
+  $("main").setAttribute("aria-busy", "false");
+  document.body.classList.remove("app-opening");
+  document.querySelector(`#screen-${activeScreen} h1`).focus();
+  if (friendService && !document.hidden) friendService.start();
+  if (!accountRequired && !location.hash.startsWith("#pair=") && !$("install-offer").hidden) {
+    $("install-dialog").showModal();
+  }
 }
 
 function goBack() {
@@ -334,6 +351,15 @@ $("rules-next").addEventListener("click", () => {
 });
 
 function renderHome() {
+  if (!accountRequired && !localGamesLoaded) {
+    $("home-turn").textContent = dictionarySettled && (!gameService || localGamesSettled)
+      ? "Your games could not be opened" : "Opening your saved games…";
+    $("home-turn").title = $("home-turn").textContent;
+    $("home-scores").textContent = "Your saved games have not been checked yet.";
+    $("home-play").textContent = "View your games →";
+    $("home-play").disabled = false;
+    return;
+  }
   const active = statsGames.filter(game => game.status === "active");
   const own = active.filter(game => game.players[game.state.currentPlayer] === friendService?.owner);
   const pending = statsGames.filter(game => game.status === "pending");
@@ -1179,6 +1205,10 @@ async function loadDictionary() {
     $("dictionary-status").textContent = `Dictionary unavailable: ${error.message}`;
     $("dictionary-retry").hidden = false;
     reportError("Word checking could not load. Open Menu → About to retry.", "dictionary");
+  } finally {
+    dictionarySettled = true;
+    renderHome();
+    finishStartup();
   }
 }
 $("dictionary-retry").addEventListener("click", loadDictionary);
@@ -1447,8 +1477,10 @@ function syncGameService() {
     statsGames = [];
     statsHistoryReady = false;
     statsError = "";
-    renderHome();
+    localGamesSettled = false;
+    localGamesLoaded = false;
   }
+  renderHome();
   renderStats();
   scheduleOnlineGames();
 }
@@ -1541,6 +1573,7 @@ async function renderOnlineGames(version) {
     $("online-games-find-friend").hidden = friends.length > 0;
     const result = await service.games();
     if (version !== onlineRenderVersion || service !== gameService) return;
+    localGamesLoaded = true;
     updateStats(service, result);
     if (onlineGame) {
       const current = result.games.find(game => game.id === onlineGame.id);
@@ -1642,12 +1675,17 @@ async function renderOnlineGames(version) {
     const connection = result.incomplete ? "Some friend history is missing or unconfirmed."
       : ready ? "" : "Connecting; requests can be saved for retry.";
     status.textContent = [onlineNotice, connection].filter(Boolean).join(" ");
+    localGamesSettled = true;
+    finishStartup();
   } catch (error) {
     if (version !== onlineRenderVersion || service !== gameService) return;
     status.textContent = `Couldn’t open game requests: ${error.message}`;
     statsHistoryReady = false;
     statsError = `Couldn’t check game history: ${error.message}`;
+    localGamesSettled = true;
+    renderHome();
     renderStats();
+    finishStartup();
     if (onlineGame) {
       onlineReady = false;
       onlineBoardError = `Couldn’t check this game: ${error.message}`;
@@ -1803,7 +1841,7 @@ function syncFriendService(profile) {
   if (!friendService && profile?.status === "ready") {
     try {
       friendService = new FriendService(profile, { onChange: renderFriends });
-      if (!document.hidden) friendService.start();
+      if (!document.hidden && !document.body.classList.contains("app-opening")) friendService.start();
     } catch (error) {
       socialNotice = error.message;
     }
@@ -1948,7 +1986,7 @@ let accountError = "";
 function updateAccountScreen(ready) {
   accountRequired = !ready;
   $("game-menu").hidden = !ready;
-  if (!ready && activeScreen !== "onboarding") showScreen("onboarding", "replace");
+  if (!ready && (activeScreen !== "onboarding" || $("screen-onboarding").hidden)) showScreen("onboarding", "replace");
   else if (ready && activeScreen === "onboarding") showScreen("home", "replace");
 }
 
@@ -2045,6 +2083,8 @@ async function openAccount() {
   } finally {
     accountOpening = false;
     renderProfile();
+    startupAccountSettled = true;
+    finishStartup();
   }
 }
 $("account-open-retry").addEventListener("click", openAccount);
@@ -2459,13 +2499,10 @@ window.addEventListener("storage", event => {
 document.addEventListener("visibilitychange", () => {
   if (!friendService) return;
   if (document.hidden) friendService.stop();
-  else friendService.start();
+  else if (!document.body.classList.contains("app-opening")) friendService.start();
 });
 openAccount().finally(() => {
   handleIncomingPairing();
-  if (!accountRequired && !location.hash.startsWith("#pair=") && !$("install-offer").hidden) {
-    $("install-dialog").showModal();
-  }
 });
 
 const onlineServices = [
