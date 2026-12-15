@@ -61,9 +61,7 @@
         <p>Choose a friend and send a game request. The game starts after they accept.</p>
         <div id="online-games-find-friend" hidden><p>Add a friend first, then come back here to send a game request.</p><button type="button" class="btn btn-secondary" data-goto="friends">Find a friend →</button></div>
         <form id="online-game-form" hidden>
-          <label for="online-game-friend">Choose a friend</label>
-          <select id="online-game-friend" required><option value="">Choose a friend</option></select>
-          <details id="online-game-friend-info" hidden><summary>ⓘ Selected friend’s info</summary><p id="online-game-friend-code"></p></details>
+          <fieldset class="friend-picker"><legend class="field-label">Choose a friend</legend><div id="online-game-friend" class="friend-picker-list"></div></fieldset>
           <button type="submit" class="btn btn-primary" id="online-game-send" disabled>Send game request</button>
         </form>
         <p id="online-games-status" class="feedback" role="status" aria-live="polite"></p>
@@ -161,7 +159,7 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.4</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.5</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>

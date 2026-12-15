@@ -158,8 +158,6 @@ input::placeholder { color: #7a8175; }
 input:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgb(40 84 69 / .18); }
 input[type="checkbox"] { accent-color: var(--green); }
 input[type="file"] { padding: 10px; font-size: 14px; }
-select { width: 100%; min-height: 50px; padding: 10px 40px 10px 14px; appearance: none; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: #fffdf8 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23285445' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 20px; color: var(--ink); font-size: 16px; }
-select:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgb(40 84 69 / .18); }
 .feedback { padding: 10px 14px; border: 1px solid #d3dfc8; border-radius: var(--radius-sm); background: var(--green-soft); color: #3c5446; font-size: 14.5px; line-height: 1.45; }
 .feedback:empty { display: none; }
 .feedback.error { color: #8b332c; background: #fbebe4; border-color: #efcbbd; }
@@ -209,9 +207,22 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* ---------- Games ---------- */
 #online-game-form { display: grid; gap: 8px; margin-top: 16px; }
-#online-game-form label { font-size: 14px; font-weight: 700; }
-#online-game-friend-info summary { width: fit-content; padding: 4px 0; color: var(--green); font-size: 14px; font-weight: 600; }
-#online-game-friend-info p { font-size: 14px; }
+#online-game-form .btn-primary { margin-top: 6px; }
+.friend-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.friend-picker legend { margin-bottom: 8px; padding: 0; }
+.friend-picker-list { display: grid; gap: 8px; max-height: 292px; overflow-y: auto; padding: 2px; margin: -2px; scrollbar-width: thin; }
+.friend-option { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) 24px; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: #fffdf8; cursor: pointer; transition: background-color .15s, border-color .15s, box-shadow .15s; }
+.friend-option:hover { border-color: var(--line-strong); background: #fff; }
+.friend-option input { position: absolute; opacity: 0; pointer-events: none; }
+.friend-option .avatar { width: 40px; height: 40px; background: var(--green-soft); color: var(--green); font-size: 18px; box-shadow: none; }
+.friend-option-text { min-width: 0; display: grid; line-height: 1.3; }
+.friend-option-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; }
+.friend-option-text span { color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.friend-option-check { width: 24px; height: 24px; border: 2px solid var(--line-strong); border-radius: 50%; background: var(--surface); transition: background-color .15s, border-color .15s; }
+.friend-option:has(input:checked) { border-color: var(--green); background: linear-gradient(165deg, #eef3e7, #e3ebd8); box-shadow: 0 0 0 1px var(--green); }
+.friend-option:has(input:checked) .avatar { background: var(--green); color: #fffaf0; }
+.friend-option input:checked ~ .friend-option-check { border-color: var(--green); background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fffaf0' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 12.5 3.5 3.5 7.5-8'/%3E%3C/svg%3E") no-repeat center / 16px; }
+.friend-option:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 #online-games-find-friend { margin: 14px 0 0; }
 #online-games-find-friend .btn { margin-top: 12px; }
 #online-games-status { margin-top: 12px; }

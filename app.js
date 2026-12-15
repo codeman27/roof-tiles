@@ -1486,10 +1486,35 @@ function onlineButton(label, key, action) {
   return button;
 }
 
+function selectedOnlineFriend() {
+  return $("online-game-friend").querySelector("input:checked")?.value ?? "";
+}
+
 function updateOnlineFriendInfo() {
-  const friend = gameService?.friends.state().friends.find(person => person.pubkey === $("online-game-friend").value);
-  $("online-game-friend-info").hidden = !friend;
-  $("online-game-friend-code").textContent = friend ? `Friend code: ${friend.code}` : "";
+  const friend = gameService?.friends.state().friends.find(person => person.pubkey === selectedOnlineFriend());
+  $("online-game-send").disabled = !friend || onlineBusy.has("request");
+  $("online-game-send").textContent = friend ? `Send game request to ${friend.name}` : "Choose a friend to play";
+}
+
+function friendPickerOption(friend) {
+  const option = document.createElement("label");
+  option.className = "friend-option";
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "online-game-friend";
+  input.value = friend.pubkey;
+  const text = document.createElement("span");
+  text.className = "friend-option-text";
+  const name = document.createElement("strong");
+  name.textContent = friend.name;
+  const code = document.createElement("span");
+  code.textContent = friend.code;
+  text.append(name, code);
+  const check = document.createElement("span");
+  check.className = "friend-option-check";
+  check.setAttribute("aria-hidden", "true");
+  option.append(input, avatarFor(friend.name), text, check);
+  return option;
 }
 
 async function renderOnlineGames(version) {
@@ -1498,9 +1523,8 @@ async function renderOnlineGames(version) {
   const select = $("online-game-friend");
   if (!service) {
     $("online-game-form").hidden = true;
-    select.replaceChildren(new Option("Choose a friend", ""));
+    select.replaceChildren();
     delete select.dataset.optionsKey;
-    $("online-game-friend-info").hidden = true;
     $("online-game-send").disabled = true;
     $("online-games-find-friend").hidden = true;
     $("online-games-list").replaceChildren();
@@ -1536,20 +1560,16 @@ async function renderOnlineGames(version) {
     const unsent = readOutbox(service.friends.secret, service.friends.storage)
       .filter(item => !messageSent(item))
       .map(item => ({ item, message: openMessage(item.wrappers.sender, service.friends.secret) }));
-    const previous = select.value;
+    const previous = selectedOnlineFriend();
     const optionsKey = JSON.stringify(friends.map(friend => [friend.pubkey, friend.name, friend.code]));
     if (select.dataset.optionsKey !== optionsKey) {
-      const options = friends.map(friend => {
-        const option = new Option(friend.name, friend.pubkey);
-        option.setAttribute("aria-label", `${friend.name}, friend code ${friend.code}`);
-        return option;
-      });
-      select.replaceChildren(new Option("Choose a friend", ""), ...options);
-      select.value = friends.some(friend => friend.pubkey === previous) ? previous : "";
+      select.replaceChildren(...friends.map(friendPickerOption));
+      const keep = friends.length === 1 ? friends[0].pubkey : previous;
+      const input = [...select.querySelectorAll("input")].find(radio => radio.value === keep);
+      if (input) input.checked = true;
       select.dataset.optionsKey = optionsKey;
     }
     updateOnlineFriendInfo();
-    $("online-game-send").disabled = !friends.length || onlineBusy.has("request");
     const key = JSON.stringify({ games: result.games, friends, busy: [...onlineBusy] });
     if (key !== onlineListKey) {
       onlineListKey = key;
@@ -1646,7 +1666,7 @@ $("online-game-friend").addEventListener("change", () => {
 $("online-game-form").addEventListener("submit", event => {
   event.preventDefault();
   const service = gameService;
-  const friend = $("online-game-friend").value;
+  const friend = selectedOnlineFriend();
   if (!service || !friend) {
     onlineNotice = "Choose an accepted friend.";
     scheduleOnlineGames();
