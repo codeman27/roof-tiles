@@ -45,7 +45,7 @@ Roof Tiles is online-only. Old pass-and-play test saves are removed when the
 app opens; they are not listed or recoverable. Game details and instructions
 are under About.
 On first launch, create an account or restore an existing encrypted backup.
-After setup, share your friend code or find a friend by theirs; once a friend
+After setup, Home welcomes you by name. Share your friend code or find a friend by theirs; once a friend
 request is accepted, send a game request from Your games.
 Friends have a public name and four-digit friend code and can search for
 another player by their exact code. If a code matches multiple players, compare
@@ -57,19 +57,19 @@ be confirmed by the relays before it is marked sent. Online game data is encrypt
 relays, but contains both racks and the bag, so a technically curious opponent
 can inspect them. The name, code
 and public key are published to the selected relays; the private key stays in
-this browser's storage. Friends offers an encrypted backup containing the
+this browser's storage. Profile offers an encrypted backup containing the
 identity, friend records and saved stats, and can restore it using the backup
 password. Close other Roof Tiles tabs and windows before restoring. Active
 games and newer activity depend on relay history and are not guaranteed by the
 backup. Device linking is not available yet.
-The menu's Your stats screen records completed online games on this device,
+The menu's Profile screen shows your name, friend code, and completed-game stats on this device,
 including overall and friend records and personal bests. Conflicting or
 incomplete known histories are excluded and flagged; unavailable histories
 may leave the record incomplete.
 The [multiplayer architecture proposal](MULTIPLAYER_ARCHITECTURE.md) covers
 the proposed online friends experience, and the
 [feature checklist](MULTIPLAYER_CHECKLIST.md) provides testing steps. The
-Friends screen can also check whether the two selected online services respond;
+Friends screen's “Experiencing issues?” section can check whether the two selected online services respond;
 this read-only check does not create an account or send an invitation.
 
 The app follows the visible viewport on launch, refresh, and resize. Home-screen

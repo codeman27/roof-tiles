@@ -50,7 +50,6 @@ let exchanging = false;
 let exchangeSelection = new Set();
 let activeScreen = "onboarding";
 let accountRequired = true;
-let initialAccountCheck = true;
 let focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
 let blankTarget = null;
 let confirmAction = null;
@@ -135,7 +134,7 @@ function showScreen(name) {
   activeScreen = name;
   document.body.classList.toggle("board-screen", name === "board");
   document.body.classList.toggle("playing-board", name === "board" && !$("game-content").hidden);
-  ["onboarding", "home", "games", "board", "friends", "stats"].forEach(screen => {
+  ["onboarding", "home", "games", "board", "friends", "profile"].forEach(screen => {
     $(`screen-${screen}`).hidden = screen !== name;
   });
   document.querySelectorAll("[data-screen]").forEach(button => {
@@ -210,8 +209,10 @@ document.querySelectorAll("[data-back]").forEach(button => {
 });
 document.querySelectorAll("[data-open]").forEach(button => {
   button.addEventListener("click", () => {
+    const previousDialog = button.closest("dialog");
     document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
     if (button.dataset.open === "rules-dialog") {
+      $("rules-dialog").querySelector("[data-back]").dataset.back = previousDialog?.id || "game-menu-dialog";
       rulesPage = 0;
       renderRules();
     }
@@ -1275,7 +1276,7 @@ async function commitOnlineTurn(action, expectedHead) {
     if (onlineGame?.id === game.id && service === gameService) {
       clearDraft();
       locked = true;
-      onlineBoardNotice = messageSent(result.item) ? "Turn sent." : "Turn saved but not sent. Retry from Your games.";
+      onlineBoardNotice = messageSent(result.item) ? "Turn sent." : "Turn saved but not sent. Go to Home, then View your games to retry.";
     }
   } catch (error) {
     if (onlineGame?.id === game.id && service === gameService) {
@@ -1401,6 +1402,7 @@ async function renderOnlineGames(version) {
   const status = $("online-games-status");
   const select = $("online-game-friend");
   if (!service) {
+    $("online-game-form").hidden = true;
     select.replaceChildren(new Option("Choose a friend", ""));
     delete select.dataset.optionsKey;
     $("online-game-friend-info").hidden = true;
@@ -1416,6 +1418,7 @@ async function renderOnlineGames(version) {
   }
   try {
     const friends = service.friends.state().friends;
+    $("online-game-form").hidden = friends.length === 0;
     $("online-games-find-friend").hidden = friends.length > 0;
     const result = await service.games();
     if (version !== onlineRenderVersion || service !== gameService) return;
@@ -1522,7 +1525,7 @@ async function renderOnlineGames(version) {
     }
     const ready = result.statuses.some(item => item.state === "ready");
     const connection = result.incomplete ? "Some friend history is missing or unconfirmed."
-      : ready ? "Connected." : "Connecting; requests can be saved for retry.";
+      : ready ? "" : "Connecting; requests can be saved for retry.";
     status.textContent = [onlineNotice, connection].filter(Boolean).join(" ");
   } catch (error) {
     if (version !== onlineRenderVersion || service !== gameService) return;
@@ -1656,8 +1659,8 @@ function renderFriends() {
     const ready = state.statuses.filter(item => item.state === "ready").length;
     status.classList.toggle("error", Boolean(failed));
     const connection = state.incomplete ? "Some friend history is missing or unconfirmed."
-      : failed ? failed.message : ready === PROFILE_RELAYS.length ? "Connected."
-        : ready ? "Connected; another service is still connecting." : "Connecting to friends…";
+      : failed ? failed.message : ready === PROFILE_RELAYS.length ? ""
+        : ready ? "Some updates may take longer." : "Connecting to friends…";
     status.textContent = [socialNotice, connection].filter(Boolean).join(" ");
   } catch (error) {
     status.classList.add("error");
@@ -1819,7 +1822,7 @@ function updateAccountScreen(ready) {
   accountRequired = !ready;
   $("game-menu").hidden = !ready;
   if (!ready && activeScreen !== "onboarding") showScreen("onboarding");
-  else if (ready && activeScreen === "onboarding") showScreen(initialAccountCheck ? "home" : "friends");
+  else if (ready && activeScreen === "onboarding") showScreen("home");
 }
 
 function profileFeedback(message, isError = false) {
@@ -1859,6 +1862,7 @@ function renderProfile(message = "", isError = false) {
     return;
   }
   const ready = profile?.status === "ready";
+  if (ready) $("home-heading").textContent = `Welcome, ${profile.name}!`;
   updateAccountScreen(ready);
   $("profile-setup").hidden = ready;
   $("profile-ready").hidden = !ready;
@@ -1876,7 +1880,7 @@ function renderProfile(message = "", isError = false) {
   if (!message && profile?.status === "pending") {
     message = "Your name is saved here, but it still needs to connect. Choose Finish setting up to retry.";
   } else if (!message && ready && profile.publishedTo.length < PROFILE_RELAYS.length) {
-    message = "Your name is ready, but one connection is unavailable. You can retry it below.";
+    message = "Your name is ready, but one connection is unavailable. You can retry it under Account options.";
   }
   profileFeedback(message, isError);
   syncFriendService(profile);
@@ -1892,7 +1896,7 @@ async function setUpProfile() {
     profileBusy = false;
     renderProfile(profile.publishedTo.length === PROFILE_RELAYS.length
       ? "Your name is ready."
-      : "Your name is ready, but one connection is unavailable. You can retry it below.");
+      : "Your name is ready, but one connection is unavailable. You can retry it under Account options.");
   } catch (error) {
     profileBusy = false;
     renderProfile(error.message, true);
@@ -1910,7 +1914,6 @@ async function openAccount() {
   } finally {
     accountOpening = false;
     renderProfile();
-    initialAccountCheck = false;
   }
 }
 $("account-open-retry").addEventListener("click", openAccount);
@@ -2450,14 +2453,14 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (hadController) $("reload-update").hidden = false;
   });
-  $("offline-status").textContent = "Preparing offline play…";
+  $("offline-status").textContent = "Preparing game resources…";
   const offlineTimeout = setTimeout(() => {
-    $("offline-status").textContent = "Offline setup incomplete. Keep this page open.";
+    $("offline-status").textContent = "Game resources are still loading. Keep this page open.";
   }, 15000);
   navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then(registration => {
     const showReady = () => {
       clearTimeout(offlineTimeout);
-      $("offline-status").textContent = "Offline ready on this device.";
+      $("offline-status").textContent = "Game resources are ready on this device.";
     };
     if (registration.active) showReady();
     const worker = registration.installing;
@@ -2465,13 +2468,13 @@ if ("serviceWorker" in navigator) {
       if (worker.state === "activated") showReady();
       if (worker.state === "redundant") {
         clearTimeout(offlineTimeout);
-        $("offline-status").textContent = "Offline setup failed. Reconnect and reload.";
+        $("offline-status").textContent = "Couldn’t prepare game resources. Check your connection and reload.";
       }
     });
   }).catch(error => {
     clearTimeout(offlineTimeout);
-    $("offline-status").textContent = `Offline setup failed: ${error.message}`;
+    $("offline-status").textContent = `Couldn’t prepare game resources: ${error.message}`;
   });
 } else {
-  $("offline-status").textContent = "Offline installation unavailable. Keep this page open.";
+  $("offline-status").textContent = "Game resources can’t be saved on this browser. Keep this page open.";
 }

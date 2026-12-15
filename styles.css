@@ -377,8 +377,7 @@ body.playing-board { height: var(--app-height, 100dvh); display: flex; flex-dire
   .playing-board .rack { min-height: 58px; padding: 3px 0 7px; }
   .playing-board .selection-status.notice { grid-column: 1 / -1; }
 }
-.sr-only, #move-preview, #screen-board > .page-heading,
-body:has(#app-error:not([hidden])) #screen-home > .page-heading {
+.sr-only, #move-preview, #screen-board > .page-heading {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -432,6 +431,8 @@ main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; dis
 .btn { min-height: 48px; padding: 10px 16px; font-size: 16px; line-height: 1.3; }
 .your-code { padding: 20px; }
 .your-code h2 { font-family: inherit; font-size: 17px; font-weight: 600; letter-spacing: 0; }
+.your-code h3 { margin-top: 16px; }
+.your-code .friend-code { margin-top: 4px; }
 .profile-setup { padding: 20px; }
 #screen-onboarding { max-width: 620px; max-height: 100%; margin: 0 auto; overflow-y: auto; padding: 4px; }
 .profile-setup h2 { font-size: 26px; }
@@ -443,7 +444,6 @@ main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; dis
 #online-games-find-friend { margin: 14px 0; }
 #online-games-find-friend .btn { margin-top: 10px; }
 #profile-retry { margin-top: 12px; }
-.your-code [data-open="backup-dialog"] { margin-top: 12px; }
 .account-restore { margin-top: 12px; }
 #backup-form { display: grid; gap: 8px; margin-top: 16px; }
 #restore-form { display: grid; gap: 8px; margin-top: 16px; }
@@ -473,7 +473,8 @@ main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; dis
 #friend-verify-form { margin-top: 18px; }
 #friend-verify-form .btn { margin-top: 10px; }
 #screen-friends { max-height: 100%; overflow-y: auto; padding: 4px; }
-#screen-stats { max-height: 100%; overflow-y: auto; padding: 4px; }
+#screen-profile { max-height: 100%; overflow-y: auto; padding: 4px; }
+.profile-stats-heading { margin: 24px 0 12px; font-size: 25px; }
 .stats-panel { margin-top: 16px; padding: 20px; }
 .stats-panel h2 { font-size: 24px; }
 .stats-panel p { margin-top: 8px; }
@@ -484,8 +485,11 @@ main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; dis
 .stats-bests dt { color: var(--muted); }
 .stats-bests dd { margin: 0; text-align: right; font-weight: 650; }
 .connection-check { margin-top: 16px; padding: 20px; }
-.connection-check h2 { font-family: inherit; font-size: 17px; font-weight: 600; letter-spacing: 0; }
+.connection-check summary, .account-options > summary { cursor: pointer; color: var(--green); font-size: 16px; font-weight: 650; }
 .connection-check p { margin-top: 6px; font-size: 14px; }
+.account-options { margin-top: 20px; padding: 20px; }
+.account-options p { margin-top: 10px; font-size: 14px; }
+.account-options > .btn, .account-options > .identity-info { margin-top: 12px; }
 .connection-results { display: grid; gap: 6px; list-style: none; margin: 12px 0; padding: 0; font-size: 14px; }
 .connection-results li { display: flex; justify-content: space-between; gap: 12px; }
 .connection-results li span:last-child { text-align: right; }
@@ -504,6 +508,8 @@ dialog .btn { min-height: 48px; margin: 0; padding: 8px 10px; font-size: 15px; }
 .menu-heading h2 { min-width: 0; }
 .menu-heading .text-btn { flex: none; min-height: 44px; padding: 6px; }
 .menu-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#game-menu-dialog .menu-actions { grid-template-columns: 1fr; }
+#game-menu-dialog .menu-actions .btn { font-size: 16px; }
 .player-fields, .dialog-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .dialog-actions { margin-top: 16px; }
 .player-fields > div { min-width: 0; }
@@ -534,7 +540,6 @@ dialog a { color: var(--green); }
 }
 @media (max-height: 520px) {
   main { padding: 8px 12px; }
-  #screen-home > .page-heading { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .friends-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 12px; }
   .your-code { padding: 14px; }
   .page-heading { margin-bottom: 12px; }
@@ -546,7 +551,7 @@ dialog a { color: var(--green); }
   .opponent .avatar { display: none; }
   .score-preview { margin: 12px 0; }
 }
-#screen-home { max-width: none; }
+#screen-home { max-width: none; max-height: 100%; overflow-y: auto; padding: 4px; }
 #screen-home .home-eyebrow { margin-bottom: 10px; }
 #screen-home .home-tagline { font-size: 17px; }
 #screen-home .home-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; }

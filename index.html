@@ -48,7 +48,7 @@
           <button type="button" class="btn btn-primary" id="home-play">Start a game <span aria-hidden="true">→</span></button>
           <p class="quiet-note">No rush. Your turn will be here.</p>
         </section>
-        <button type="button" class="home-friend-card" data-goto="friends"><span class="little-star" aria-hidden="true">✳</span><span class="friend-card-title">Make time for a friend.</span><span class="friend-card-copy">A familiar face. A fresh board.</span><span class="friend-card-link"><span class="friend-card-link-text">Explore friends</span><span aria-hidden="true">→</span></span></button>
+        <button type="button" class="home-friend-card" data-goto="friends"><span class="little-star" aria-hidden="true">✳</span><span class="friend-card-title">Find a friend.</span><span class="friend-card-copy">Share your friend code or enter theirs.</span><span class="friend-card-link"><span class="friend-card-link-text">Go to friends</span><span aria-hidden="true">→</span></span></button>
       </div>
     </section>
     <section id="screen-games" class="screen" hidden aria-labelledby="games-heading">
@@ -57,7 +57,7 @@
         <h2 id="online-games-heading">Games with friends</h2>
         <p>Choose a friend and send a game request. The game starts after they accept.</p>
         <div id="online-games-find-friend" hidden><p>Add a friend first, then come back here to send a game request.</p><button type="button" class="btn btn-secondary" data-goto="friends">Find a friend →</button></div>
-        <form id="online-game-form">
+        <form id="online-game-form" hidden>
           <label for="online-game-friend">Choose a friend</label>
           <select id="online-game-friend" required><option value="">Choose a friend</option></select>
           <details id="online-game-friend-info" hidden><summary>ⓘ Selected friend’s info</summary><p id="online-game-friend-code"></p></details>
@@ -89,25 +89,8 @@
       </div>
     </section>
     <section id="screen-friends" class="screen" hidden aria-labelledby="friends-heading">
-      <div class="page-heading"><h1 id="friends-heading" tabindex="-1">Better together.</h1><p>Find a friend and make time for words.</p></div>
-      <section class="panel your-code" id="profile-ready" aria-labelledby="profile-heading" hidden>
-        <h2 id="profile-heading">Your friend code</h2>
-        <p id="profile-name"></p>
-        <code class="friend-code" id="profile-code"></code>
-        <button type="button" class="text-btn" id="copy-friend-code">Copy friend code</button>
-        <details class="identity-info">
-          <summary>Verification info</summary>
-          <p>Share this key privately if a friend finds more than one match for your code.</p>
-          <code id="profile-public-key"></code>
-          <button type="button" class="text-btn" id="copy-public-key">Copy verification key</button>
-        </details>
-        <button type="button" class="btn btn-secondary" id="profile-retry" hidden>Retry connection</button>
-        <button type="button" class="btn btn-secondary" data-open="backup-dialog">Back up account</button>
-        <button type="button" class="btn btn-secondary account-restore" data-open="restore-dialog">Restore an account</button>
-        <button type="button" class="btn btn-secondary" id="open-device-link" data-open="device-link-dialog">Link another device</button>
-      </section>
-      <p id="profile-feedback" class="feedback profile-feedback" role="status" hidden></p>
-      <div class="friends-actions"><button type="button" class="btn btn-primary" data-open="invite-dialog">Find a friend <span aria-hidden="true">→</span></button></div>
+      <div class="page-heading"><h1 id="friends-heading" tabindex="-1">Better together.</h1><p>Enter a friend’s code, or share yours with them.</p></div>
+      <div class="friends-actions"><button type="button" class="btn btn-primary" data-open="invite-dialog">Find a friend <span aria-hidden="true">→</span></button><button type="button" class="btn btn-secondary" data-goto="profile">See your friend code <span aria-hidden="true">→</span></button></div>
       <section class="panel friends-panel" aria-labelledby="real-friends-heading">
         <h2 id="real-friends-heading">Your friends</h2>
         <p id="friends-empty">Your friends will appear here.</p>
@@ -117,18 +100,28 @@
         <ul id="friend-requests" class="friends-list"></ul>
         <p id="social-status" class="feedback" role="status"></p>
       </section>
-      <section class="panel connection-check" aria-labelledby="connection-heading">
-        <h2 id="connection-heading">Check your connection</h2>
+      <details class="panel connection-check">
+        <summary>Experiencing issues?</summary>
         <p>See if the online services are responding. This doesn’t send a game or invitation.</p>
         <ul class="connection-results" aria-live="polite">
           <li><span>Primal</span><span id="primal-status">Not checked</span></li>
           <li><span>nos.lol</span><span id="nos-status">Not checked</span></li>
         </ul>
         <button type="button" class="btn btn-secondary" id="check-connection">Check connection <span aria-hidden="true">→</span></button>
-      </section>
+      </details>
     </section>
-    <section id="screen-stats" class="screen" hidden aria-labelledby="stats-heading">
-      <div class="page-heading"><h1 id="stats-heading" tabindex="-1">Your stats</h1><p>A little record of your word time.</p></div>
+    <section id="screen-profile" class="screen" hidden aria-labelledby="profile-page-heading">
+      <div class="page-heading"><h1 id="profile-page-heading" tabindex="-1">Profile</h1><p>Your name, friend code and word time.</p></div>
+      <section class="panel your-code" id="profile-ready" aria-labelledby="profile-heading" hidden>
+        <h2 id="profile-heading">Your name</h2>
+        <p id="profile-name"></p>
+        <h3>Your friend code</h3>
+        <code class="friend-code" id="profile-code"></code>
+        <button type="button" class="text-btn" id="copy-friend-code">Copy friend code</button>
+        <p>Share your code so friends can find you.</p>
+      </section>
+      <p id="profile-feedback" class="feedback profile-feedback" role="status" hidden></p>
+      <h2 class="profile-stats-heading">Your stats</h2>
       <p id="stats-status" class="feedback" role="status"></p>
       <p id="stats-empty">Finish an online game to start your record.</p>
       <div id="stats-content" hidden>
@@ -146,17 +139,31 @@
           <dl id="stats-bests" class="stats-bests"></dl>
         </section>
       </div>
+      <details class="panel account-options">
+        <summary>Account options</summary>
+        <p>Save your account, move it to another device, or restore a backup.</p>
+        <button type="button" class="btn btn-secondary" data-open="backup-dialog">Back up account</button>
+        <button type="button" class="btn btn-secondary account-restore" data-open="restore-dialog">Restore an account</button>
+        <button type="button" class="btn btn-secondary" id="open-device-link" data-open="device-link-dialog">Link another device</button>
+        <button type="button" class="btn btn-secondary" id="profile-retry" hidden>Retry connection</button>
+        <details class="identity-info">
+          <summary>Verification info</summary>
+          <p>Share this key privately if a friend finds more than one match for your code.</p>
+          <code id="profile-public-key"></code>
+          <button type="button" class="text-btn" id="copy-public-key">Copy verification key</button>
+        </details>
+      </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.1</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.2</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="text-btn" data-close="game-menu-dialog">Done</button></div>
-    <nav class="menu-actions" aria-label="Main navigation"><button type="button" class="btn btn-secondary" data-screen="home" aria-pressed="true">Your games</button><button type="button" class="btn btn-secondary" data-screen="friends" aria-pressed="false">Friends</button><button type="button" class="btn btn-secondary" data-screen="stats" aria-pressed="false">Your stats</button><button type="button" class="btn btn-secondary" data-open="about-dialog">About</button></nav>
+    <nav class="menu-actions" aria-label="Main navigation"><button type="button" class="btn btn-secondary" data-screen="home" aria-pressed="true">Home</button><button type="button" class="btn btn-secondary" data-screen="friends" aria-pressed="false">Friends</button><button type="button" class="btn btn-secondary" data-screen="profile" aria-pressed="false">Profile</button><button type="button" class="btn btn-secondary" data-open="rules-dialog">How to play</button><button type="button" class="btn btn-secondary" data-open="about-dialog">About</button></nav>
   </dialog>
   <dialog id="game-details-dialog" aria-labelledby="game-details-heading"><div class="menu-heading"><h2 id="game-details-heading">Game details</h2><button type="button" class="text-btn" data-back="about-dialog">Back</button></div><p id="last-move">No game started yet.</p><p id="bag-count"></p></dialog>
   <dialog id="invite-dialog" aria-labelledby="invite-heading">
     <div class="menu-heading"><h2 id="invite-heading">Find a friend</h2><button type="button" class="text-btn" data-close="invite-dialog">Done</button></div>
-    <p class="dialog-intro">Enter their complete friend code, then confirm who you want to add.</p>
+    <p class="dialog-intro">Ask your friend for their code, like Robin-4821. Find them here, then send a friend request.</p>
     <form id="invite-form" novalidate>
       <label for="friend-code-input">Their friend code</label>
       <input id="friend-code-input" name="friend-code" type="text" maxlength="29" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Robin-4821" aria-describedby="invite-feedback">
@@ -172,10 +179,10 @@
       <p id="friend-verify-feedback" class="feedback" role="status"></p>
     </form>
   </dialog>
-  <dialog id="rules-dialog" aria-labelledby="rules-heading"><div class="menu-heading"><h2 id="rules-heading" tabindex="-1">Place your letters</h2><button type="button" class="text-btn" data-back="about-dialog">About</button></div><p id="rules-copy"></p><p id="rules-license" hidden>Sources: word-list, Wordnik, and ESDB/SCOWL. Includes the UK Advanced Cryptics Dictionary, Copyright (c) J Ross Beresford 1993-1999. All Rights Reserved. <a href="data/word-list-license.txt">Source revisions, licenses and full notices</a>.</p><div class="rule-pagination"><button type="button" class="btn btn-secondary" id="rules-previous">Back</button><span id="rules-page" role="status"></span><button type="button" class="btn btn-primary" id="rules-next">Next</button></div></dialog>
+  <dialog id="rules-dialog" aria-labelledby="rules-heading"><div class="menu-heading"><h2 id="rules-heading" tabindex="-1">Place your letters</h2><button type="button" class="text-btn" data-back="about-dialog">Back</button></div><p id="rules-copy"></p><p id="rules-license" hidden>Sources: word-list, Wordnik, and ESDB/SCOWL. Includes the UK Advanced Cryptics Dictionary, Copyright (c) J Ross Beresford 1993-1999. All Rights Reserved. <a href="data/word-list-license.txt">Source revisions, licenses and full notices</a>.</p><div class="rule-pagination"><button type="button" class="btn btn-secondary" id="rules-previous">Back</button><span id="rules-page" role="status"></span><button type="button" class="btn btn-primary" id="rules-next">Next</button></div></dialog>
   <dialog id="install-dialog" aria-labelledby="install-heading"><h2 id="install-heading">Install Roof Tiles</h2><p>Keep a shortcut on your Home Screen and enjoy a full-screen game.</p><p id="install-instructions"></p><p id="install-error" class="feedback error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="btn btn-primary" id="install-now" hidden>Install app</button><button type="button" class="btn btn-secondary" data-close="install-dialog">Keep playing</button></div></dialog>
-  <dialog id="about-dialog" aria-labelledby="about-heading"><div class="menu-heading"><h2 id="about-heading">About</h2><button type="button" class="text-btn" data-close="about-dialog">Done</button></div><p>Roof Tiles is an online word game for friends. New games start by accepting a friend’s game request.</p><p id="dictionary-status" class="load-status" role="status">Loading dictionary…</p><button type="button" id="dictionary-retry" class="text-btn" hidden>Try loading again</button><p id="offline-status">Preparing offline play…</p><div class="menu-actions"><button type="button" class="btn btn-secondary" data-open="game-details-dialog" id="game-details">Game details</button><button type="button" class="btn btn-secondary" data-open="rules-dialog" id="open-rules">How to play</button></div></dialog>
-  <p id="board-instructions" class="sr-only">Tap a rack letter, then a board square, or drag it there. The board zooms after the first letter; drag an empty area to see the rest. Drag unplayed tiles to another square or back to the shelf. Tap an unplayed tile to recall it, or use Undo last letter to recall letters one at a time. Tap a played tile to look up its words. Played tiles cannot be moved. Use arrow keys to move between squares. More help is in Menu, About, How to play.</p>
+  <dialog id="about-dialog" aria-labelledby="about-heading"><div class="menu-heading"><h2 id="about-heading">About</h2><button type="button" class="text-btn" data-close="about-dialog">Done</button></div><p>Roof Tiles is an online word game for friends. Send a game request to a friend, or accept one from them, to start playing.</p><p id="dictionary-status" class="load-status" role="status">Loading dictionary…</p><button type="button" id="dictionary-retry" class="text-btn" hidden>Try loading again</button><p id="offline-status">Preparing game resources…</p><div class="menu-actions"><button type="button" class="btn btn-secondary" data-open="game-details-dialog" id="game-details">Game details</button><button type="button" class="btn btn-secondary" data-open="rules-dialog" id="open-rules">How to play</button></div></dialog>
+  <p id="board-instructions" class="sr-only">Tap a rack letter, then a board square, or drag it there. The board zooms after the first letter; drag an empty area to see the rest. Drag unplayed tiles to another square or back to the shelf. Tap an unplayed tile to recall it, or use Undo last letter to recall letters one at a time. Tap a played tile to look up its words. Played tiles cannot be moved. Use arrow keys to move between squares. More help is in Menu, How to play.</p>
   <dialog id="word-dialog" aria-labelledby="word-dialog-heading"><div class="menu-heading"><h2 id="word-dialog-heading">Look up a word</h2><button type="button" class="text-btn" data-close="word-dialog">Done</button></div><div id="word-options" class="menu-actions"></div><div id="word-definition" class="word-definition" role="status" aria-live="polite"></div><p class="definition-credit">Definitions from <a href="data/definitions-license.txt">Open English WordNet</a> and <a href="data/wiktionary-license.txt">Wiktionary contributors</a> · attribution and licenses.</p></dialog>
   <dialog id="backup-dialog" aria-labelledby="backup-heading">
     <div class="menu-heading"><h2 id="backup-heading">Back up account</h2><button type="button" class="text-btn" data-close="backup-dialog">Done</button></div>
