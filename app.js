@@ -585,6 +585,7 @@ function render() {
   updateFreshTilesControl();
   $("rack").replaceChildren();
   $("board").replaceChildren();
+  $("board").inert = drawingTiles();
   $("game-result").hidden = !state?.over || Boolean(onlineGame && onlineGame.status !== "finished");
   $("board-mode").textContent = onlineGame ? "PLAYING WITH FRIENDS" : "PASS & PLAY";
   $("online-board-status").hidden = !onlineGame;
@@ -1106,7 +1107,7 @@ $("board").addEventListener("keydown", event => {
 });
 $("board").addEventListener("click", event => {
   const cell = event.target.closest("[data-index]");
-  if (!cell || (locked && !state.over)) return;
+  if (!cell) return;
   const index = Number(cell.dataset.index);
   focusedCell = index;
   $("board").querySelector('[tabindex="0"]').tabIndex = -1;
@@ -1115,7 +1116,7 @@ $("board").addEventListener("click", event => {
     showWordOptions(index);
     return;
   }
-  if (state.over || !onlineCanEdit()) return;
+  if (locked || state.over || !onlineCanEdit()) return;
   if (exchanging) {
     announce("Cancel the exchange before placing letters.", true);
     return;

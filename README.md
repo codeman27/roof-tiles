@@ -9,8 +9,8 @@ Each player card quietly shows that player's last completed word or words and
 the points earned for that move, separate from their running total. This
 survives passes, exchanges, and reloads. Older saves start tracking on the next
 word played; a dash means no recorded play yet.
-Tap any played board tile to choose an across or down word and view its
-definition offline. If an exact spelling is missing, the app may show related
+Tap any played board tile, even while waiting for your turn, to choose an across
+or down word and view its definition offline. If an exact spelling is missing, the app may show related
 forms or suggest possible base forms; some playable words have no definition.
 On touchscreens, the highlighted drop target follows the center of the floating
 tile above your finger, including when returning a letter to the shelf. On the
