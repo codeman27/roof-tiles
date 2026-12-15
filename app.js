@@ -48,7 +48,9 @@ let placements = [];
 let selected = null;
 let exchanging = false;
 let exchangeSelection = new Set();
-let activeScreen = "home";
+let activeScreen = "onboarding";
+let accountRequired = true;
+let initialAccountCheck = true;
 let focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
 let blankTarget = null;
 let confirmAction = null;
@@ -128,11 +130,12 @@ function hideLetters() {
 }
 
 function showScreen(name) {
+  if (accountRequired && name !== "onboarding") name = "onboarding";
   if (activeScreen === "board" && name !== "board") hideLetters();
   activeScreen = name;
   document.body.classList.toggle("board-screen", name === "board");
   document.body.classList.toggle("playing-board", name === "board" && !$("game-content").hidden);
-  ["home", "games", "board", "friends", "stats"].forEach(screen => {
+  ["onboarding", "home", "games", "board", "friends", "stats"].forEach(screen => {
     $(`screen-${screen}`).hidden = screen !== name;
   });
   document.querySelectorAll("[data-screen]").forEach(button => {
@@ -1402,6 +1405,7 @@ async function renderOnlineGames(version) {
     delete select.dataset.optionsKey;
     $("online-game-friend-info").hidden = true;
     $("online-game-send").disabled = true;
+    $("online-games-find-friend").hidden = true;
     $("online-games-list").replaceChildren();
     onlineListKey = "";
     status.textContent = !globalThis.crypto?.subtle ? "Online games need a secure HTTPS connection."
@@ -1412,6 +1416,7 @@ async function renderOnlineGames(version) {
   }
   try {
     const friends = service.friends.state().friends;
+    $("online-games-find-friend").hidden = friends.length > 0;
     const result = await service.games();
     if (version !== onlineRenderVersion || service !== gameService) return;
     updateStats(service, result);
@@ -1810,17 +1815,31 @@ let accountLease = null;
 let accountOpening = false;
 let accountTransition = false;
 let accountError = "";
+function updateAccountScreen(ready) {
+  accountRequired = !ready;
+  $("game-menu").hidden = !ready;
+  if (!ready && activeScreen !== "onboarding") showScreen("onboarding");
+  else if (ready && activeScreen === "onboarding") showScreen(initialAccountCheck ? "home" : "friends");
+}
+
+function profileFeedback(message, isError = false) {
+  for (const id of ["onboarding-feedback", "profile-feedback"]) {
+    $(id).textContent = message;
+    $(id).hidden = !message;
+    $(id).classList.toggle("error", isError);
+  }
+}
+
 function renderProfile(message = "", isError = false) {
   if (!accountLease || accountTransition) {
+    updateAccountScreen(false);
     $("profile-setup").hidden = false;
     $("profile-ready").hidden = true;
     $("profile-name-input").disabled = true;
     $("profile-create").disabled = true;
     document.querySelectorAll(".account-restore").forEach(button => { button.disabled = true; });
     $("account-open-retry").hidden = accountOpening || accountTransition || !accountError;
-    $("profile-feedback").hidden = false;
-    $("profile-feedback").classList.toggle("error", Boolean(accountError));
-    $("profile-feedback").textContent = accountError || "Opening your account…";
+    profileFeedback(accountError || "Opening your account…", Boolean(accountError));
     syncFriendService(null);
     return;
   }
@@ -1830,24 +1849,24 @@ function renderProfile(message = "", isError = false) {
   try {
     profile = readProfile();
   } catch (error) {
+    updateAccountScreen(false);
     $("profile-setup").hidden = false;
     $("profile-ready").hidden = true;
     $("profile-name-input").disabled = true;
     $("profile-create").disabled = true;
-    $("profile-feedback").hidden = false;
-    $("profile-feedback").classList.add("error");
-    $("profile-feedback").textContent = error.message;
+    profileFeedback(error.message, true);
     syncFriendService(null);
     return;
   }
   const ready = profile?.status === "ready";
+  updateAccountScreen(ready);
   $("profile-setup").hidden = ready;
   $("profile-ready").hidden = !ready;
   $("profile-name-input").disabled = profileBusy || Boolean(profile);
   $("profile-create").disabled = profileBusy;
   $("profile-retry").disabled = profileBusy;
   if (profile) $("profile-name-input").value = profile.name;
-  $("profile-create").textContent = profile ? "Finish setting up" : "Create my name";
+  $("profile-create").textContent = profile ? "Finish setting up" : "Create my account";
   if (ready) {
     $("profile-name").textContent = profile.name;
     $("profile-code").textContent = profile.code;
@@ -1859,9 +1878,7 @@ function renderProfile(message = "", isError = false) {
   } else if (!message && ready && profile.publishedTo.length < PROFILE_RELAYS.length) {
     message = "Your name is ready, but one connection is unavailable. You can retry it below.";
   }
-  $("profile-feedback").textContent = message;
-  $("profile-feedback").hidden = !message;
-  $("profile-feedback").classList.toggle("error", isError);
+  profileFeedback(message, isError);
   syncFriendService(profile);
 }
 
@@ -1893,6 +1910,7 @@ async function openAccount() {
   } finally {
     accountOpening = false;
     renderProfile();
+    initialAccountCheck = false;
   }
 }
 $("account-open-retry").addEventListener("click", openAccount);
@@ -2309,7 +2327,12 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) friendService.stop();
   else friendService.start();
 });
-openAccount().finally(handleIncomingPairing);
+openAccount().finally(() => {
+  handleIncomingPairing();
+  if (!accountRequired && !location.hash.startsWith("#pair=") && !$("install-offer").hidden) {
+    $("install-dialog").showModal();
+  }
+});
 
 const onlineServices = [
   { url: "wss://relay.primal.net", status: $("primal-status") },
@@ -2421,7 +2444,6 @@ $("reload-update").addEventListener("click", () => {
 });
 render();
 updateInstallOffer();
-if (!$("install-offer").hidden) $("install-dialog").showModal();
 loadDictionary();
 if ("serviceWorker" in navigator) {
   const hadController = Boolean(navigator.serviceWorker.controller);

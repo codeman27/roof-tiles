@@ -433,11 +433,15 @@ main { width: 100%; max-width: 780px; flex: 1; min-height: 0; padding: 12px; dis
 .your-code { padding: 20px; }
 .your-code h2 { font-family: inherit; font-size: 17px; font-weight: 600; letter-spacing: 0; }
 .profile-setup { padding: 20px; }
+#screen-onboarding { max-width: 620px; max-height: 100%; margin: 0 auto; overflow-y: auto; padding: 4px; }
 .profile-setup h2 { font-size: 26px; }
 .profile-setup p { margin-top: 8px; font-size: 14px; }
 .profile-setup form { display: grid; gap: 8px; margin-top: 14px; }
 .profile-setup label { font-size: 15px; font-weight: 650; }
 .profile-feedback { margin-top: 12px; font-size: 14px; }
+#profile-setup .account-restore { margin-top: 14px; }
+#online-games-find-friend { margin: 14px 0; }
+#online-games-find-friend .btn { margin-top: 10px; }
 #profile-retry { margin-top: 12px; }
 .your-code [data-open="backup-dialog"] { margin-top: 12px; }
 .account-restore { margin-top: 12px; }

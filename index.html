@@ -17,12 +17,27 @@
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="site-header">
     <a class="brand" href="#home" aria-label="Roof Tiles home"><img class="brand-logo" src="brand-logo.png" width="40" height="44" alt="">roof tiles<span class="brand-dot">.</span></a>
-    <button type="button" class="game-menu-btn btn btn-secondary" id="game-menu" aria-haspopup="dialog" aria-controls="game-menu-dialog">Menu <span aria-hidden="true">☰</span></button>
+    <button type="button" class="game-menu-btn btn btn-secondary" id="game-menu" aria-haspopup="dialog" aria-controls="game-menu-dialog" hidden>Menu <span aria-hidden="true">☰</span></button>
   </header>
   <aside id="install-offer" class="install-offer" aria-label="Get the app" hidden><span id="install-offer-copy">Your game, one tap away.</span><button type="button" class="btn btn-secondary" id="open-install" aria-haspopup="dialog" aria-controls="install-dialog">Add app</button></aside>
   <main id="main" tabindex="-1">
     <p id="app-error" class="feedback error" role="alert" hidden></p>
-    <section id="screen-home" class="screen" aria-labelledby="home-heading">
+    <section id="screen-onboarding" class="screen" aria-labelledby="onboarding-heading">
+      <div class="page-heading"><h1 id="onboarding-heading" tabindex="-1">Welcome to Roof Tiles.</h1><p>Play online with friends, one word at a time.</p></div>
+      <section class="panel profile-setup" id="profile-setup" aria-labelledby="profile-setup-heading">
+        <h2 id="profile-setup-heading">First, create your account</h2>
+        <p>Choose what friends should call you. We’ll give you a friend code; your name and code can be found by anyone.</p>
+        <form id="profile-form" novalidate>
+          <label for="profile-name-input">Your name</label>
+          <input id="profile-name-input" maxlength="24" autocomplete="nickname" aria-describedby="onboarding-feedback" disabled>
+          <button type="submit" class="btn btn-primary" id="profile-create" disabled>Create my account</button>
+        </form>
+        <p id="onboarding-feedback" class="feedback profile-feedback" role="status" aria-live="polite">Opening your account…</p>
+        <button type="button" class="text-btn" id="account-open-retry" hidden>Retry opening account</button>
+        <button type="button" class="btn btn-secondary account-restore" data-open="restore-dialog" disabled>Restore an existing account</button>
+      </section>
+    </section>
+    <section id="screen-home" class="screen" hidden aria-labelledby="home-heading">
       <div class="page-heading"><p class="eyebrow home-eyebrow">A LITTLE WORD TIME</p><h1 id="home-heading" tabindex="-1">Good words. Good company.</h1><p class="home-tagline">One word at a time. At your own pace.</p></div>
       <div class="home-grid">
         <section class="featured-game" aria-labelledby="ready-heading">
@@ -41,11 +56,12 @@
       <section class="panel online-games-panel" aria-labelledby="online-games-heading">
         <h2 id="online-games-heading">Games with friends</h2>
         <p>Choose a friend and send a game request. The game starts after they accept.</p>
+        <div id="online-games-find-friend" hidden><p>Add a friend first, then come back here to send a game request.</p><button type="button" class="btn btn-secondary" data-goto="friends">Find a friend →</button></div>
         <form id="online-game-form">
           <label for="online-game-friend">Choose a friend</label>
           <select id="online-game-friend" required><option value="">Choose a friend</option></select>
           <details id="online-game-friend-info" hidden><summary>ⓘ Selected friend’s info</summary><p id="online-game-friend-code"></p></details>
-          <button type="submit" class="btn btn-primary" id="online-game-send">Send game request</button>
+          <button type="submit" class="btn btn-primary" id="online-game-send" disabled>Send game request</button>
         </form>
         <p id="online-games-status" class="feedback" role="status" aria-live="polite"></p>
         <div id="online-games-list" class="games-list" aria-label="Online game requests"></div>
@@ -74,16 +90,6 @@
     </section>
     <section id="screen-friends" class="screen" hidden aria-labelledby="friends-heading">
       <div class="page-heading"><h1 id="friends-heading" tabindex="-1">Better together.</h1><p>Find a friend and make time for words.</p></div>
-      <section class="panel profile-setup" id="profile-setup" aria-labelledby="profile-setup-heading">
-        <h2 id="profile-setup-heading">What should friends call you?</h2>
-        <p>We’ll give you a friend code. Your name and code can be found by anyone.</p>
-        <form id="profile-form" novalidate>
-          <label for="profile-name-input">Your name</label>
-          <input id="profile-name-input" maxlength="24" autocomplete="nickname" aria-describedby="profile-feedback">
-          <button type="submit" class="btn btn-primary" id="profile-create">Create my name</button>
-        </form>
-        <button type="button" class="btn btn-secondary account-restore" data-open="restore-dialog">Restore an account</button>
-      </section>
       <section class="panel your-code" id="profile-ready" aria-labelledby="profile-heading" hidden>
         <h2 id="profile-heading">Your friend code</h2>
         <p id="profile-name"></p>
@@ -101,7 +107,6 @@
         <button type="button" class="btn btn-secondary" id="open-device-link" data-open="device-link-dialog">Link another device</button>
       </section>
       <p id="profile-feedback" class="feedback profile-feedback" role="status" hidden></p>
-      <button type="button" class="text-btn" id="account-open-retry" hidden>Retry opening account</button>
       <div class="friends-actions"><button type="button" class="btn btn-primary" data-open="invite-dialog">Find a friend <span aria-hidden="true">→</span></button></div>
       <section class="panel friends-panel" aria-labelledby="real-friends-heading">
         <h2 id="real-friends-heading">Your friends</h2>
@@ -143,7 +148,7 @@
       </div>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.0</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.1</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="text-btn" data-close="game-menu-dialog">Done</button></div>
     <nav class="menu-actions" aria-label="Main navigation"><button type="button" class="btn btn-secondary" data-screen="home" aria-pressed="true">Your games</button><button type="button" class="btn btn-secondary" data-screen="friends" aria-pressed="false">Friends</button><button type="button" class="btn btn-secondary" data-screen="stats" aria-pressed="false">Your stats</button><button type="button" class="btn btn-secondary" data-open="about-dialog">About</button></nav>

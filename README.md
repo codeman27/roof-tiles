@@ -1,8 +1,8 @@
 # Roof Tiles
 
-A calm, mobile-first word game with classic scoring, strict offline English
-word checking, private two-player pass-and-play, touch/mouse tile dragging,
-local saves, and installable PWA support. New games use a 15-by-15 board with
+A calm, mobile-first online word game for friends with classic scoring, offline
+English word checking, touch/mouse tile dragging, and installable PWA support.
+New games use a 15-by-15 board with
 the classic bonus layout and a 100-tile set. Each player holds up to seven
 tiles; rack letters keep seven fixed slots as you play.
 Each player card quietly shows that player's last completed word or words and
@@ -44,7 +44,10 @@ the current turn is counted; earlier uses were not recorded.
 Roof Tiles is online-only. Old pass-and-play test saves are removed when the
 app opens; they are not listed or recoverable. Game details and instructions
 are under About.
-Friends can create a public name and four-digit friend code and search for
+On first launch, create an account or restore an existing encrypted backup.
+After setup, share your friend code or find a friend by theirs; once a friend
+request is accepted, send a game request from Your games.
+Friends have a public name and four-digit friend code and can search for
 another player by their exact code. If a code matches multiple players, compare
 the verification key shared by your friend through a trusted channel.
 Players can send, accept or decline encrypted friend requests and play online
@@ -186,6 +189,8 @@ GitHub OIDC subject customization must include `repository_id` and `ref`.
 Set `AWS_ROLE_ARN`, `SITE_BUCKET`, and `DISTRIBUTION_ID` repository secrets from
 the corresponding stack outputs. Pushes to `main` test, build, upload, and
 invalidate CloudFront using [the deployment workflow](.github/workflows/deploy.yml).
+Hosting-policy changes in `deploy/infra.yml` must also be applied to the
+CloudFormation stack; the app deployment workflow does not update the stack.
 Assets currently have stable filenames, so all use `no-cache` rather than
 immutable HTTP caching. The service worker activates after the new offline
 shell is fully cached, without waiting for all tabs to close. Open games show
