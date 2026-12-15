@@ -122,7 +122,7 @@ main:focus, h1:focus { outline: none; }
 main { width: 100%; max-width: 780px; flex: 1; min-height: 0; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; container: app-content / size; }
 .screen { width: 100%; max-width: 560px; margin: 0 auto; }
 #screen-onboarding, #screen-home { margin-block: auto; }
-#screen-onboarding, #screen-home, #screen-games, #screen-friends, #screen-profile { max-height: 100%; overflow-y: auto; padding: 4px 4px 16px; scrollbar-width: thin; }
+#screen-onboarding, #screen-home, #screen-games, #screen-friends, #screen-profile { max-height: 100%; overflow: hidden auto; padding: 4px 4px 16px; scrollbar-width: thin; }
 #screen-board { max-width: none; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
 .page-heading { margin: 8px 0 20px; }
 .page-heading > p:last-child { margin-top: 6px; font-size: 15.5px; }
@@ -210,10 +210,10 @@ details > summary::-webkit-details-marker { display: none; }
 #online-game-form .btn-primary { margin-top: 6px; }
 .friend-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
 .friend-picker legend { margin-bottom: 8px; padding: 0; }
-.friend-picker-list { display: grid; gap: 8px; max-height: 292px; overflow-y: auto; padding: 2px; margin: -2px; scrollbar-width: thin; }
+.friend-picker-list { display: grid; gap: 8px; max-height: 300px; overflow: hidden auto; padding: 6px; margin: -6px; scrollbar-width: thin; }
 .friend-option { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) 24px; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: #fffdf8; cursor: pointer; transition: background-color .15s, border-color .15s, box-shadow .15s; }
 .friend-option:hover { border-color: var(--line-strong); background: #fff; }
-.friend-option input { position: absolute; opacity: 0; pointer-events: none; }
+.friend-option input { position: absolute; top: 0; left: 0; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .friend-option .avatar { width: 40px; height: 40px; background: var(--green-soft); color: var(--green); font-size: 18px; box-shadow: none; }
 .friend-option-text { min-width: 0; display: grid; line-height: 1.3; }
 .friend-option-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; }
