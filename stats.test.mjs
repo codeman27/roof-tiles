@@ -49,3 +49,12 @@ test("known incomplete or conflicting histories are excluded without discarding 
   assert.equal(result.excluded, 2);
   assert.equal(result.unavailable, 1);
 });
+
+test("resignations decide the record regardless of the score", () => {
+  const resignedWhileAhead = { ...summary("1", 90, 10), resigned: "self" };
+  const opponentResigned = { ...summary("2", 5, 80), resigned: "opponent" };
+  const bothResigned = { ...summary("3", 40, 20), resigned: "both" };
+  const stats = aggregateStats([resignedWhileAhead, opponentResigned, bothResigned]);
+  assert.deepEqual([stats.overall.wins, stats.overall.losses, stats.overall.ties], [1, 1, 1]);
+  assert.throws(() => mergeSummaries([{ ...summary("4", 1, 0), resigned: "maybe" }]), /Invalid/);
+});

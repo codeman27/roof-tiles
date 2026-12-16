@@ -103,7 +103,12 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       && message.body?.gameId === game.id && message.body?.requestId === request.id
       && message.body?.rules === RULES_VERSION && message.body?.dictionary === DICTIONARY_HASH
       && game.players.includes(message.author) && game.players.includes(message.recipient));
+    const resignations = all.filter(message => message.type === "resign"
+      && message.body?.gameId === game.id && message.body?.requestId === request.id
+      && message.body?.rules === RULES_VERSION && message.body?.dictionary === DICTIONARY_HASH
+      && game.players.includes(message.author) && game.players.includes(message.recipient));
     const used = new Set();
+    const positions = [{ head: game.head, state: game.state, turns: 0 }];
     while (true) {
       const candidates = pending.filter(message => !used.has(message.id) && message.body?.previousId === game.head);
       if (!candidates.length) break;
@@ -135,6 +140,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       game.head = turn.id;
       game.turns.push(turn);
       used.add(turn.id);
+      positions.push({ head: game.head, state: game.state, turns: game.turns.length });
       if (turn.author === owner && delivery.get(turn.id) !== "sent") {
         game.status = "not-sent";
         game.issue = "Your turn has not been confirmed by both recipients.";
@@ -145,7 +151,34 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
         break;
       }
     }
-    if (["active", "finished"].includes(game.status) && pending.some(turn => !used.has(turn.id))) {
+    // The earliest resignation ends the game at the position its author last saw, discarding any turn built on
+    // it. A game that reached its normal end is final, so a late resignation can never rewrite its result.
+    let resigned = false;
+    const normalEnd = positions.at(-1).state.over;
+    for (const position of normalEnd ? [] : positions) {
+      const resigning = resignations.filter(message => message.body.previousId === position.head
+        && message.body.turnNumber === position.state.turn);
+      if (!resigning.length) continue;
+      const players = game.players.filter(key => resigning.some(message => message.author === key));
+      const names = players.map(key => position.state.players[game.players.indexOf(key)].name);
+      game.resignation = { players, ids: resigning.map(message => message.id).sort() };
+      game.state = { ...position.state, over: true,
+        lastMove: players.length > 1 ? "Both players resigned." : `${names[0]} resigned.` };
+      game.turns = game.turns.slice(0, position.turns);
+      game.head = game.resignation.ids[0];
+      game.status = "finished";
+      game.issue = "";
+      resigned = true;
+      const own = resigning.find(message => message.author === owner);
+      if (own && delivery.get(own.id) !== "sent") {
+        game.status = "not-sent";
+        game.issue = "Your resignation has not been confirmed by both recipients.";
+      }
+      break;
+    }
+    const unknownResignation = resignations.some(message => !positions.some(position => position.head === message.body.previousId));
+    if (!resigned && ((["active", "finished"].includes(game.status) && pending.some(turn => !used.has(turn.id)))
+      || (game.status === "active" && unknownResignation))) {
       game.status = "incomplete";
       game.issue = "Some game history is missing or does not follow the accepted turn.";
     }

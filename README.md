@@ -60,7 +60,15 @@ the verification key shared by your friend through a trusted channel.
 Players can send, accept or decline encrypted friend requests and play online
 games on Your games. Turns are sent after play, pass or exchange; moving and
 recalling letters and using Fresh tiles do not send a turn. A saved turn must
-be confirmed by the relays before it is marked sent. Online game data is encrypted from
+be confirmed by the relays before it is marked sent. Either player can resign a
+game in progress from its card on Your games, even while waiting for the other
+player once the game is up to date. The resignation is sent like a turn and
+ends the game at the last position the resigner saw, so a turn the friend sent
+at the same time is not applied, unless that turn ended the game. A
+resignation can't be withdrawn by playing on, and a game that finished normally
+is never changed by a later resignation. The friend sees a highlighted "You won!" card until they open it or
+choose Got it. Resignations count as a loss for the resigner and a win for the
+friend, whatever the score. Online game data is encrypted from
 relays, but contains both racks and the bag, so a technically curious opponent
 can inspect them. The name, code
 and public key are published to the selected relays; the private key stays in

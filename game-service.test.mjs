@@ -151,3 +151,23 @@ test("completed validated histories produce per-player statistics once", async (
   assert.ok(record.bestPlay.score > 0);
   assert.equal(aggregateStats([record, record]).overall.played, 1);
 });
+
+test("a player can resign while waiting and the friend is told they won", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  await alice.games.requestGame(bob.pubkey);
+  const game = (await bob.games.games()).games[0];
+  await bob.games.respondGame(game.id, "accept");
+  await assert.rejects(bob.games.resign(game.id, { expectedHead: "0".repeat(64) }), /changed/);
+  await bob.games.resign(game.id);
+  const won = (await alice.games.games()).games[0];
+  assert.equal(won.status, "finished");
+  assert.deepEqual(won.resignation.players, [bob.pubkey]);
+  assert.equal(summarizeGame(won, alice.pubkey).resigned, "opponent");
+  assert.equal(summarizeGame((await bob.games.games()).games[0], bob.pubkey).resigned, "self");
+  await assert.rejects(alice.games.commitTurn(game.id, { fresh: false, action: "pass" }), /not ready/);
+  await assert.rejects(alice.games.resign(game.id), /in progress/);
+});

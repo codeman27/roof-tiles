@@ -86,6 +86,26 @@ export class GameService {
     return this.friends.retry(item.id);
   }
 
+  async resign(id, { expectedHead } = {}) {
+    const item = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
+      const { games, incomplete, statuses } = await this.games();
+      const game = games.find(entry => entry.id === id);
+      if (!game || game.status !== "active") throw new Error("Only games in progress can be resigned.");
+      if (expectedHead !== undefined && game.head !== expectedHead) {
+        throw new Error("The game changed since you chose to resign. Review it and try again.");
+      }
+      if (incomplete || !statuses.some(status => status.state === "ready")) {
+        throw new Error("Check for game updates before resigning.");
+      }
+      return queueMessage(this.friends.secret, game.peer, "resign", {
+        gameId: game.id, requestId: game.requestId, rules: RULES_VERSION, dictionary: DICTIONARY_HASH,
+        previousId: game.head, turnNumber: game.state.turn
+      }, { storage: this.friends.storage, locks: this.friends.locks });
+    });
+    this.onChange();
+    return this.friends.retry(item.id);
+  }
+
   async currentDraft(game) {
     const saved = readDraft(this.friends.secret, game.id, this.friends.storage);
     if (!saved) return null;

@@ -7,7 +7,7 @@ import { GameService } from "./game-service.mjs";
 import { DICTIONARY_HASH, hashDictionary } from "./game-history.mjs";
 import { messageSent, readOutbox } from "./outbox.mjs";
 import { openMessage, privateKeyBytes } from "./messaging.mjs";
-import { mergeSummaries, statsForGames, summarizeGame } from "./stats.mjs";
+import { statsForGames, summarizeGame } from "./stats.mjs";
 import { readSummaries, saveSummaries } from "./stats-store.mjs";
 import { decryptBackup, encryptBackup, snapshotAccountSafely } from "./backup.mjs";
 import { deleteAccountWithSession, openAccountSession, restoreWithSession } from "./account-session.mjs";
@@ -483,13 +483,39 @@ $("rules-next").addEventListener("click", () => {
   $("rules-heading").focus();
 });
 
+const SEEN_RESULTS_PREFIX = "roof-tiles-seen-results-v1:";
+
+function readSeenResults(owner) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SEEN_RESULTS_PREFIX + owner) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter(id => typeof id === "string" && /^[0-9a-f]{32}$/.test(id)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markResultSeen(owner, id) {
+  const seen = readSeenResults(owner);
+  if (seen.has(id)) return;
+  seen.add(id);
+  try { localStorage.setItem(SEEN_RESULTS_PREFIX + owner, JSON.stringify([...seen].slice(-500))); } catch {}
+  scheduleOnlineGames();
+}
+
+function wonByResignation(game, owner) {
+  return game.status === "finished" && Boolean(game.resignation) && !game.resignation.players.includes(owner);
+}
+
 function homeSummary(gameList, owner) {
   const active = gameList.filter(game => game.status === "active");
   const own = active.filter(game => game.players[game.state.currentPlayer] === owner);
   const pending = gameList.filter(game => game.status === "pending");
   const attention = gameList.filter(game => ["not-sent", "incomplete", "invalid", "conflict", "incompatible"].includes(game.status));
+  const seen = owner ? readSeenResults(owner) : new Set();
+  const wins = gameList.filter(game => wonByResignation(game, owner) && !seen.has(game.id));
   const count = active.length + pending.length;
   const turn = attention.length ? `${attention.length} ${attention.length === 1 ? "game needs" : "games need"} attention`
+    : wins.length ? (wins.length === 1 ? "A friend resigned. You won!" : `${wins.length} friends resigned. You won!`)
     : own.length ? `${own.length} ${own.length === 1 ? "game needs" : "games need"} your turn`
     : pending.length ? `${pending.length} ${pending.length === 1 ? "invitation" : "invitations"} pending`
       : active.length ? "Waiting for a friend" : "Make yourself at home";
@@ -641,9 +667,19 @@ function render() {
   $("rack-section").hidden = state.over || Boolean(onlineGame && (!onlineIsTurn() || locked || onlineBoardLoading || onlineBoardError));
   if (state.over) {
     const [a, b] = state.players;
-    $("game-result").textContent = a.score === b.score
-      ? `A tie! ${a.name} and ${b.name} finished with ${a.score} points each.`
-      : `${a.score > b.score ? a.name : b.name} wins, ${Math.max(a.score, b.score)} to ${Math.min(a.score, b.score)}. ${state.lastMove}`;
+    const resignation = onlineGame?.resignation;
+    if (resignation) {
+      const owner = gameService?.friends.owner;
+      const opponent = onlineGame.players.find(key => key !== owner);
+      const opponentName = state.players[onlineGame.players.indexOf(opponent)]?.name ?? "Your friend";
+      $("game-result").textContent = resignation.players.length > 1 ? "Both players resigned. No winner this time."
+        : resignation.players.includes(owner) ? `You resigned. ${opponentName} wins this one.`
+          : `${opponentName} resigned. You win!`;
+    } else {
+      $("game-result").textContent = a.score === b.score
+        ? `A tie! ${a.name} and ${b.name} finished with ${a.score} points each.`
+        : `${a.score > b.score ? a.name : b.name} wins, ${Math.max(a.score, b.score)} to ${Math.min(a.score, b.score)}. ${state.lastMove}`;
+    }
   }
   renderBoard();
   if (!state.over && (!onlineGame || (onlineIsTurn() && !locked && !onlineBoardLoading && !onlineBoardError))) renderRack();
@@ -1513,9 +1549,11 @@ async function updateStats(service, result) {
     const completed = result.games.filter(game => game.status === "finished")
       .map(game => summarizeGame(game, service.friends.owner));
     const existing = readSummaries(service.friends.secret, service.friends.storage);
-    const merged = mergeSummaries(existing, completed);
-    if (merged.length !== existing.length) {
-      await saveSummaries(service.friends.secret, completed, {
+    // A saved result that disagrees with history is reported as excluded; it must not block other games.
+    const savedIds = new Set(existing.map(summary => summary.gameId));
+    const fresh = completed.filter(summary => !savedIds.has(summary.gameId));
+    if (fresh.length) {
+      await saveSummaries(service.friends.secret, fresh, {
         storage: service.friends.storage, locks: service.friends.locks
       });
     }
@@ -1729,6 +1767,74 @@ function onlineButton(label, key, action) {
   return button;
 }
 
+const FLAG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 21V3.5M5.5 4.5h11.5l-2.6 4 2.6 4H5.5"/></svg>';
+let resignTarget = null;
+
+function resignButton(game, name) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-resign";
+  button.innerHTML = `${FLAG_ICON}<span>Resign</span>`;
+  button.setAttribute("aria-label", `Resign game with ${name}`);
+  button.disabled = onlineBusy.has(game.id);
+  button.addEventListener("click", () => openResignDialog(game, name));
+  return button;
+}
+
+function openResignDialog(game, name) {
+  const service = gameService;
+  if (!service || game.status !== "active") return;
+  const mine = game.players.indexOf(service.friends.owner);
+  resignTarget = { service, id: game.id, head: game.head, name };
+  $("resign-heading").textContent = `Resign against ${name}?`;
+  $("resign-description").textContent = `${name} will be told they won. This can’t be undone.`;
+  const cells = [["You", game.state.players[mine].score], [name, game.state.players[1 - mine].score]].map(([label, score]) => {
+    const cell = document.createElement("span");
+    const who = document.createElement("span");
+    who.textContent = label;
+    const points = document.createElement("strong");
+    points.textContent = score;
+    cell.append(who, points);
+    return cell;
+  });
+  $("resign-scores").replaceChildren(...cells);
+  $("resign-feedback").hidden = true;
+  $("resign-feedback").textContent = "";
+  $("resign-confirm").disabled = false;
+  $("resign-dialog").showModal();
+}
+
+$("resign-confirm").addEventListener("click", async () => {
+  const target = resignTarget;
+  if (!target || target.service !== gameService) {
+    $("resign-dialog").close();
+    return;
+  }
+  $("resign-confirm").disabled = true;
+  $("resign-feedback").classList.remove("error");
+  $("resign-feedback").textContent = "Resigning…";
+  $("resign-feedback").hidden = false;
+  onlineBusy.add(target.id);
+  scheduleOnlineGames();
+  try {
+    const result = await target.service.resign(target.id, { expectedHead: target.head });
+    onlineNotice = messageSent(result.item)
+      ? `You resigned. ${target.name} has been told they won.`
+      : "Resignation saved but not sent yet. Reconnect and use Retry on the game.";
+    if (resignTarget === target) $("resign-dialog").close();
+  } catch (error) {
+    if (resignTarget === target) {
+      $("resign-feedback").classList.add("error");
+      $("resign-feedback").textContent = `Couldn’t resign: ${error.message}`;
+      $("resign-confirm").disabled = false;
+    }
+  } finally {
+    onlineBusy.delete(target.id);
+    scheduleOnlineGames();
+  }
+});
+$("resign-dialog").addEventListener("close", () => { resignTarget = null; });
+
 function selectedOnlineFriend() {
   return $("online-game-friend").querySelector("input:checked")?.value ?? "";
 }
@@ -1761,10 +1867,10 @@ function friendPickerOption(friend) {
 }
 
 const GAME_GROUP_ORDER = { now: 0, waiting: 1, past: 2 };
-const GAME_TONE_ORDER = { turn: 0, invite: 1, alert: 2, waiting: 3, done: 4 };
+const GAME_TONE_ORDER = { won: 0, turn: 1, invite: 2, alert: 3, waiting: 4, done: 5 };
 let newGamePanelHadGames = null;
 
-function gameCardStatus(game, owner) {
+function gameCardStatus(game, owner, seen = new Set()) {
   if (game.status === "active") {
     return game.players[game.state.currentPlayer] === owner
       ? { group: "now", tone: "turn", pill: "Your turn", detail: "Your turn." }
@@ -1774,6 +1880,13 @@ function gameCardStatus(game, owner) {
     return game.players[1] === owner
       ? { group: "now", tone: "invite", pill: "New request", detail: "Wants to start a game with you." }
       : { group: "waiting", tone: "waiting", pill: "Invited", detail: "Waiting for them to accept." };
+  }
+  if (game.status === "finished" && game.resignation) {
+    if (game.resignation.players.length > 1) return { group: "past", tone: "done", pill: "Both resigned", detail: "Both players resigned." };
+    if (game.resignation.players.includes(owner)) return { group: "past", tone: "done", pill: "You resigned", detail: "You resigned." };
+    return seen.has(game.id)
+      ? { group: "past", tone: "done", pill: "You won", detail: "Your friend resigned." }
+      : { group: "now", tone: "won", pill: "You won!", detail: "Your friend resigned." };
   }
   if (game.status === "finished") {
     const mine = game.state?.players[game.players.indexOf(owner)]?.score;
@@ -1950,10 +2063,12 @@ async function renderOnlineGames(version) {
       select.dataset.optionsKey = optionsKey;
     }
     updateOnlineFriendInfo();
-    const key = JSON.stringify({ games: result.games, friends, busy: [...onlineBusy] });
+    const key = JSON.stringify({ games: result.games, friends, busy: [...onlineBusy],
+      seen: [...readSeenResults(service.friends.owner)] });
     if (key !== onlineListKey) {
       onlineListKey = key;
       const owner = service.friends.owner;
+      const seen = readSeenResults(owner);
       const previews = [];
       const entries = [];
       const peerGames = new Map();
@@ -1967,9 +2082,14 @@ async function renderOnlineGames(version) {
         const name = friend?.name ?? "A friend";
         const ids = peerGames.get(game.peer);
         const number = ids.length > 1 ? `Game ${ids.indexOf(game.id) + 1}` : "";
-        const status = gameCardStatus(game, owner);
+        const status = gameCardStatus(game, owner, seen);
         const sub = [number, game.state ? `Turn ${game.state.turn}` : "Game request"].filter(Boolean).join(" · ");
         let detail = game.issue || (["invite", "alert"].includes(status.tone) ? status.detail : "");
+        if (!game.issue && game.resignation) {
+          detail = game.resignation.players.length > 1 ? "Both players resigned."
+            : game.resignation.players.includes(owner) ? "You resigned this game."
+              : status.tone === "won" ? `${name} resigned. You win!` : `${name} resigned.`;
+        }
         const actions = [];
         if (game.status === "pending" && game.players[1] === owner) {
           const accept = onlineButton("Accept", game.id, () => service.respondGame(game.id, "accept"));
@@ -1977,9 +2097,18 @@ async function renderOnlineGames(version) {
           actions.push(accept, onlineButton("Decline", game.id, () => service.respondGame(game.id, "decline")));
         } else if (game.status === "not-sent") {
           const pending = unsent.find(entry => entry.message.body?.gameId === game.id
-            && ["game-request", "game-response", "turn"].includes(entry.message.type));
+            && ["game-request", "game-response", "turn", "resign"].includes(entry.message.type));
           if (pending) actions.push(onlineButton("Retry", game.id, () => service.friends.retry(pending.item.id)));
           else detail = `${detail} Delivery status cannot be recovered on this device.`.trim();
+        } else if (game.status === "active") {
+          actions.push(resignButton(game, name));
+        } else if (status.tone === "won") {
+          const ok = document.createElement("button");
+          ok.type = "button";
+          ok.className = "btn btn-secondary";
+          ok.textContent = "Got it";
+          ok.addEventListener("click", () => markResultSeen(owner, game.id));
+          actions.push(ok);
         }
         previews.push({ title: `${number || "Game"} with ${name}`, detail: detail || status.detail,
           name, sub, group: status.group, tone: status.tone, pill: status.pill });
@@ -1990,6 +2119,7 @@ async function renderOnlineGames(version) {
           open.textContent = status.tone === "turn" ? "Play your turn" : "View board";
           open.addEventListener("click", async () => {
             open.disabled = true;
+            if (status.tone === "won") markResultSeen(owner, game.id);
             try {
               const latest = await service.games();
               const selected = latest.games.find(entry => entry.id === game.id);
@@ -2754,7 +2884,8 @@ $("backup-form").addEventListener("submit", async event => {
       if (snapshot.profile.event.pubkey !== service.friends.owner) throw new Error("The account changed. Please try again.");
       const completed = history.games.filter(game => game.status === "finished")
         .map(game => summarizeGame(game, service.friends.owner));
-      if (mergeSummaries(snapshot.summaries, completed).length !== snapshot.summaries.length) {
+      const savedIds = new Set(snapshot.summaries.map(summary => summary.gameId));
+      if (completed.some(summary => !savedIds.has(summary.gameId))) {
         throw new Error("Recent results are still being saved. Please try again.");
       }
       const { excluded } = statsForGames(snapshot.summaries, history.games, service.friends.owner);

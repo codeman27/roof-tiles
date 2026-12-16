@@ -75,3 +75,83 @@ test("missing, altered and undelivered turns are not treated as complete", async
   const orphan = send(bob, alice, "turn", { ...turnBody, previousId: turn.id, turnNumber: 2, turn: second });
   assert.equal((await derive([request, response, orphan], alice, bob, delivery))[0].status, "incomplete");
 });
+
+test("a resignation ends the game for either player, ahead of a turn sent at the same time", async () => {
+  const { alice, bob, body, request, response } = await setup();
+  const first = await createTurn(body.initial.state, { fresh: false, action: "pass" }, dictionary);
+  const base = { gameId: body.gameId, requestId: request.id, rules: RULES_VERSION, dictionary: DICTIONARY_HASH };
+  const turn = send(alice, bob, "turn", { ...base, previousId: response.id, turnNumber: 1, turn: first });
+  const resign = send(alice, bob, "resign", { ...base, previousId: turn.id, turnNumber: 2 });
+  const second = await createTurn(first.state, { fresh: false, action: "pass" }, dictionary);
+  const concurrent = send(bob, alice, "turn", { ...base, previousId: turn.id, turnNumber: 2, turn: second });
+  const messages = [request, response, turn, resign, concurrent];
+
+  const forBob = (await derive(messages, bob, alice, new Map([[response.id, "sent"], [concurrent.id, "sent"]])))[0];
+  assert.equal(forBob.status, "finished");
+  assert.deepEqual(forBob.resignation.players, [getPublicKey(alice)]);
+  assert.equal(forBob.state.over, true);
+  assert.equal(forBob.state.turn, 2);
+  assert.equal(forBob.head, resign.id);
+
+  const sent = new Map([[request.id, "sent"], [turn.id, "sent"], [resign.id, "sent"]]);
+  assert.equal((await derive(messages, alice, bob, sent))[0].status, "finished");
+  const unsent = (await derive(messages, alice, bob, new Map([[request.id, "sent"], [turn.id, "sent"]])))[0];
+  assert.equal(unsent.status, "not-sent");
+  assert.ok(unsent.resignation);
+
+  const orphan = send(alice, bob, "resign", { ...base, previousId: "f".repeat(64), turnNumber: 5 });
+  assert.equal((await derive([request, response, orphan], bob, alice, new Map([[response.id, "sent"]])))[0].status, "incomplete");
+  const wrongTurn = send(bob, alice, "resign", { ...base, previousId: response.id, turnNumber: 3 });
+  assert.equal((await derive([request, response, wrongTurn], bob, alice, new Map([[response.id, "sent"], [wrongTurn.id, "sent"]])))[0].status, "active");
+});
+
+test("a late or stale resignation never rewrites a game", async () => {
+  const { alice, bob, body, request, response } = await setup();
+  const base = { gameId: body.gameId, requestId: request.id, rules: RULES_VERSION, dictionary: DICTIONARY_HASH };
+  const messages = [request, response];
+  let previousId = response.id;
+  let state = body.initial.state;
+  const heads = [];
+  for (let turnNumber = 1; turnNumber <= 6; turnNumber++) {
+    const turn = await createTurn(state, { fresh: false, action: "pass" }, dictionary);
+    heads.push({ previousId, turnNumber });
+    const message = send(turnNumber % 2 ? alice : bob, turnNumber % 2 ? bob : alice, "turn",
+      { ...base, previousId, turnNumber, turn });
+    messages.push(message);
+    previousId = message.id;
+    state = turn.state;
+  }
+  const sent = new Map(messages.map(message => [message.id, "sent"]));
+  const finished = (await derive(messages, bob, alice, sent))[0];
+  assert.equal(finished.status, "finished");
+  assert.equal(finished.resignation, undefined);
+
+  const raceFinalTurn = send(alice, bob, "resign", { ...base, ...heads[5] });
+  const lateAfterPlaying = send(alice, bob, "resign", { ...base, ...heads[1] });
+  const afterEnd = send(alice, bob, "resign", { ...base, previousId, turnNumber: 7 });
+  for (const resign of [raceFinalTurn, lateAfterPlaying, afterEnd]) {
+    const game = (await derive([...messages, resign], bob, alice, sent))[0];
+    assert.equal(game.status, "finished");
+    assert.equal(game.resignation, undefined);
+    assert.equal(game.turns.length, 6);
+  }
+});
+
+test("the earliest resignation is final even if play continues afterward", async () => {
+  const { alice, bob, body, request, response } = await setup();
+  const base = { gameId: body.gameId, requestId: request.id, rules: RULES_VERSION, dictionary: DICTIONARY_HASH };
+  const first = await createTurn(body.initial.state, { fresh: false, action: "pass" }, dictionary);
+  const turn = send(alice, bob, "turn", { ...base, previousId: response.id, turnNumber: 1, turn: first });
+  const bobResigns = send(bob, alice, "resign", { ...base, previousId: response.id, turnNumber: 1 });
+  const second = await createTurn(first.state, { fresh: false, action: "pass" }, dictionary);
+  const retraction = send(bob, alice, "turn", { ...base, previousId: turn.id, turnNumber: 2, turn: second });
+  const aliceResigns = send(alice, bob, "resign", { ...base, previousId: retraction.id, turnNumber: 3 });
+  const messages = [request, response, turn, bobResigns, retraction, aliceResigns];
+  for (const [owner, peer] of [[alice, bob], [bob, alice]]) {
+    const game = (await derive(messages, owner, peer, new Map(messages.map(message => [message.id, "sent"]))))[0];
+    assert.equal(game.status, "finished");
+    assert.deepEqual(game.resignation.players, [getPublicKey(bob)]);
+    assert.equal(game.turns.length, 0);
+    assert.equal(game.state.turn, 1);
+  }
+});

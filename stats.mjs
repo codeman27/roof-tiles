@@ -23,15 +23,24 @@ export function summarizeGame(game, owner) {
     if (!bestPlay || play.score > bestPlay.score) bestPlay = { score: play.score, words: [...play.words] };
     if (message.body.turn.transcript.placements.length === 7) sevenLetterPlays++;
   }
-  return {
+  const summary = {
     gameId: game.id, peer: game.players[1 - index],
     score: game.state.players[index].score, opponentScore: game.state.players[1 - index].score,
     words, bestPlay, sevenLetterPlays
   };
+  if (game.resignation) {
+    const self = game.resignation.players.includes(owner);
+    const opponent = game.resignation.players.includes(game.players[1 - index]);
+    summary.resigned = self && opponent ? "both" : self ? "self" : "opponent";
+  }
+  return summary;
 }
+
+const RESIGNED = new Set(["self", "opponent", "both"]);
 
 function validSummary(summary) {
   return summary && GAME_ID.test(summary.gameId) && KEY.test(summary.peer)
+    && (summary.resigned === undefined || RESIGNED.has(summary.resigned))
     && Number.isSafeInteger(summary.score) && Number.isSafeInteger(summary.opponentScore)
     && Array.isArray(summary.words) && summary.words.length <= 10000
     && summary.words.every(word => typeof word === "string" && /^[A-Z]{2,15}$/.test(word))
@@ -118,7 +127,10 @@ function record() {
 }
 
 function addRecord(record, game) {
-  if (game.score > game.opponentScore) record.wins++;
+  if (game.resigned === "self") record.losses++;
+  else if (game.resigned === "opponent") record.wins++;
+  else if (game.resigned === "both") record.ties++;
+  else if (game.score > game.opponentScore) record.wins++;
   else if (game.score < game.opponentScore) record.losses++;
   else record.ties++;
 }

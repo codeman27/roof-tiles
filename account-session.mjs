@@ -97,6 +97,7 @@ export async function deleteAccountWithSession(lease, {
           `roof-tiles-inbox-v1:${owner}`,
           `roof-tiles-outbox-v1:${owner}`,
           `roof-tiles-stats-v1:${owner}`,
+          `roof-tiles-seen-results-v1:${owner}`,
           STARTUP_KEY,
           PROFILE_KEY
         );
