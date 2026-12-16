@@ -73,6 +73,9 @@ The menu's Profile screen shows your name, friend code, and completed-game stats
 including overall and friend records and personal bests. Conflicting or
 incomplete known histories are excluded and flagged; unavailable histories
 may leave the record incomplete.
+Account options can delete an account and its saved friends, stats, and unplayed turns from this
+device so a new account can be created. Back up first if you may want to recover this data.
+Deletion does not remove a published name or friend code from online services or other devices.
 The [multiplayer architecture proposal](MULTIPLAYER_ARCHITECTURE.md) covers
 the proposed online friends experience, and the
 [feature checklist](MULTIPLAYER_CHECKLIST.md) provides testing steps. The
@@ -122,7 +125,7 @@ a unique offline-cache name for each build. It bundles the browser code and
 includes `third-party-licenses.txt` for its dependencies. The displayed time is
 localized to the player's device and does not change on reload.
 
-The interface uses self-hosted Fraunces (headings and tiles) and Figtree (text)
+The interface uses self-hosted Literata (headings and tiles) and Figtree (text)
 from `fonts/`, both under the SIL Open Font License; see
 [`fonts/fonts-license.txt`](fonts/fonts-license.txt). They are cached for
 offline play like the other app assets.

@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { registerProfile, readProfile, PROFILE_KEY } from "./identity.mjs";
 import { snapshotAccount, restoreAccountSnapshot, RESTORE_JOURNAL } from "./backup.mjs";
-import { openAccountSession, restoreWithSession } from "./account-session.mjs";
+import { deleteAccountWithSession, openAccountSession, restoreWithSession } from "./account-session.mjs";
 
 function memoryStorage() {
   const data = new Map();
   return {
+    get length() { return data.size; },
+    key: index => [...data.keys()][index] ?? null,
     getItem: key => data.get(key) ?? null,
-    setItem: (key, value) => data.set(key, value),
+    setItem: (key, value) => data.set(key, String(value)),
     removeItem: key => data.delete(key)
   };
 }
@@ -116,4 +118,37 @@ test("a damaged recovery record blocks account access without changing saved dat
   assert.equal(original.storage.getItem(RESTORE_JOURNAL), "{\"version\":1}");
   const state = await locks.query();
   assert.equal(state.held.some(lock => lock.name === "roof-tiles-account-use-v1"), false);
+});
+
+test("deleting an account removes its device data and allows a new account", async () => {
+  const account = await fixture("Alice");
+  const owner = account.profile.event.pubkey;
+  const otherOwner = "a".repeat(64);
+  account.storage.setItem(`roof-tiles-draft-v1:${owner}:${"b".repeat(32)}`, "draft");
+  account.storage.setItem(`roof-tiles-inbox-v1:${owner}`, "inbox");
+  account.storage.setItem(`roof-tiles-outbox-v1:${owner}`, "outbox");
+  account.storage.setItem(`roof-tiles-stats-v1:${owner}`, "stats");
+  account.storage.setItem(`roof-tiles-draft-v1:${otherOwner}:${"c".repeat(32)}`, "other draft");
+  account.storage.setItem("roof-tiles-startup-v1", JSON.stringify({ owner }));
+
+  const lease = await openAccountSession({ storage: account.storage, locks });
+  await deleteAccountWithSession(lease, { storage: account.storage, locks });
+
+  assert.equal(readProfile(account.storage), null);
+  assert.equal(account.storage.getItem(`roof-tiles-draft-v1:${owner}:${"b".repeat(32)}`), null);
+  assert.equal(account.storage.getItem(`roof-tiles-inbox-v1:${owner}`), null);
+  assert.equal(account.storage.getItem(`roof-tiles-outbox-v1:${owner}`), null);
+  assert.equal(account.storage.getItem(`roof-tiles-stats-v1:${owner}`), null);
+  assert.equal(account.storage.getItem("roof-tiles-startup-v1"), null);
+  assert.equal(account.storage.getItem(`roof-tiles-draft-v1:${otherOwner}:${"c".repeat(32)}`), "other draft");
+
+  const nextLease = await openAccountSession({ storage: account.storage, locks });
+  try {
+    const next = await registerProfile("Charlie", {
+      storage: account.storage, locks, suffix: () => "5678", query: async () => false, publish: async () => true
+    });
+    assert.equal(next.code, "Charlie-5678");
+  } finally {
+    await nextLease.release();
+  }
 });

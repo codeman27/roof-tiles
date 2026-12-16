@@ -156,10 +156,11 @@
           <code id="profile-public-key"></code>
           <button type="button" class="text-btn" id="copy-public-key">Copy verification key</button>
         </details>
+        <button type="button" class="btn btn-danger" id="delete-account" data-open="delete-account-dialog" hidden>Delete account from this device</button>
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.11</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.12</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>
@@ -223,6 +224,16 @@
       <button type="submit" class="btn btn-primary" id="restore-submit">Restore account</button>
     </form>
     <p id="restore-feedback" class="feedback" role="status"></p>
+  </dialog>
+  <dialog id="delete-account-dialog" aria-labelledby="delete-account-heading">
+    <div class="menu-heading"><h2 id="delete-account-heading">Delete this account?</h2><button type="button" class="text-btn" data-close="delete-account-dialog">Cancel</button></div>
+    <p>This permanently removes this account, friends, saved stats and unplayed turns from this device. You’ll be able to create a new account afterward. Without a backup, this device’s account data cannot be recovered.</p>
+    <p>Your public name and friend code may remain visible to friends on the online services, and this will not delete the account from other devices.</p>
+    <p id="delete-account-feedback" class="feedback error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" data-close="delete-account-dialog" id="delete-account-cancel">Keep account</button>
+      <button type="button" class="btn btn-danger" id="delete-account-confirm">Delete from this device</button>
+    </div>
   </dialog>
   <dialog id="device-link-dialog" aria-labelledby="device-link-heading">
     <div class="menu-heading"><h2 id="device-link-heading">Link another device</h2><button type="button" class="text-btn" data-close="device-link-dialog">Cancel</button></div>

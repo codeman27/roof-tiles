@@ -10,7 +10,7 @@ import { openMessage, privateKeyBytes } from "./messaging.mjs";
 import { mergeSummaries, statsForGames, summarizeGame } from "./stats.mjs";
 import { readSummaries, saveSummaries } from "./stats-store.mjs";
 import { decryptBackup, encryptBackup, snapshotAccountSafely } from "./backup.mjs";
-import { openAccountSession, restoreWithSession } from "./account-session.mjs";
+import { deleteAccountWithSession, openAccountSession, restoreWithSession } from "./account-session.mjs";
 import QRCode from "qrcode";
 import { PAIRING_KIND, createPairingOffer, createPairingJoin, pairingTranscript, createPairingApproval, openPairingApproval } from "./pairing.mjs";
 
@@ -61,7 +61,7 @@ const navigationSession = `${Date.now()}-${Math.random()}`;
 let navigation = { session: navigationSession, screen: activeScreen, dialog: null, depth: 0 };
 let navigationVersion = 0;
 const navigationDialogs = new Set([
-  "game-menu-dialog", "about-dialog", "game-details-dialog", "rules-dialog",
+  "game-menu-dialog", "about-dialog", "game-details-dialog", "rules-dialog", "delete-account-dialog",
   "invite-dialog", "backup-dialog", "restore-dialog", "device-link-dialog"
 ]);
 history.replaceState({ ...history.state, roofTilesNavigation: navigation }, "");
@@ -2342,6 +2342,7 @@ function profileFeedback(message, isError = false) {
 }
 
 function renderProfile(message = "", isError = false) {
+  $("delete-account").hidden = true;
   if (!accountLease || accountTransition) {
     if (accountOpening && !startupAccountSettled && bootSnapshot) return;
     bootSnapshot = null;
@@ -2378,6 +2379,7 @@ function renderProfile(message = "", isError = false) {
   updateAccountScreen(ready);
   $("profile-setup").hidden = ready;
   $("profile-ready").hidden = !ready;
+  $("delete-account").hidden = !ready;
   $("profile-name-input").disabled = profileBusy || Boolean(profile);
   $("profile-create").disabled = profileBusy;
   $("profile-retry").disabled = profileBusy;
@@ -2440,6 +2442,44 @@ $("profile-form").addEventListener("submit", event => {
   setUpProfile();
 });
 $("profile-retry").addEventListener("click", setUpProfile);
+$("delete-account-dialog").addEventListener("close", () => {
+  $("delete-account-feedback").hidden = true;
+  $("delete-account-feedback").textContent = "";
+  $("delete-account-feedback").classList.remove("error");
+});
+$("delete-account-confirm").addEventListener("click", async () => {
+  if (!accountLease || accountTransition || profileBusy) return;
+  const lease = accountLease;
+  accountLease = null;
+  accountTransition = true;
+  $("delete-account-confirm").disabled = true;
+  $("delete-account-feedback").hidden = false;
+  $("delete-account-feedback").textContent = "Deleting this account from the device…";
+  $("main").inert = true;
+  document.querySelector(".site-header").inert = true;
+  syncFriendService(null);
+  let deleted = false;
+  let failure = "";
+  try {
+    await deleteAccountWithSession(lease);
+    deleted = true;
+  } catch (error) {
+    failure = error.message;
+  } finally {
+    accountTransition = false;
+    await openAccount();
+    $("main").inert = false;
+    document.querySelector(".site-header").inert = false;
+    $("delete-account-confirm").disabled = false;
+  }
+  if (deleted) {
+    closeNavigationDialog("delete-account-dialog");
+    renderProfile("Account deleted from this device. You can create a new account now.");
+  } else {
+    $("delete-account-feedback").textContent = `Couldn’t delete the account: ${failure}`;
+    $("delete-account-feedback").classList.add("error");
+  }
+});
 $("copy-public-key").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText($("profile-public-key").textContent);

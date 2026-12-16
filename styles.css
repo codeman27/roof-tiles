@@ -1,7 +1,7 @@
 /* ---------- Fonts ---------- */
 @font-face {
-  font-family: "Fraunces";
-  src: url("fonts/fraunces.woff2") format("woff2");
+  font-family: "Literata";
+  src: url("fonts/literata.woff2") format("woff2");
   font-weight: 400 800;
   font-style: normal;
   font-display: swap;
@@ -20,7 +20,7 @@
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   touch-action: pan-x pan-y;
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-display: "Literata", Georgia, "Times New Roman", serif;
   --font-ui: "Figtree", "Segoe UI", system-ui, -apple-system, sans-serif;
   --paper: #f5efe3;
   --paper-deep: #efe6d5;
@@ -148,6 +148,8 @@ main { width: 100%; max-width: 780px; flex: 1; min-height: 0; margin: 0 auto; pa
 .btn-primary { background: linear-gradient(180deg, #2f5f4f, #244c3f); color: #fffaf0; box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), 0 2px 0 #173a2e, 0 8px 16px -8px rgb(23 58 46 / .55); }
 .btn-primary:hover { background: linear-gradient(180deg, #2a5747, #1f4336); }
 .btn-primary:active:not(:disabled) { box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), 0 1px 0 #173a2e; }
+.btn-danger { border-color: #a9472a; background: var(--orange-soft); color: #84361f; box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 2px 0 #c2562f, var(--shadow-sm); }
+.btn-danger:hover { border-color: #84361f; background: #f0d0bd; }
 .btn-secondary { background: var(--surface); border-color: var(--line-strong); color: var(--green); box-shadow: 0 1px 0 rgb(64 46 20 / .08); }
 .btn-secondary:hover { background: #fff; border-color: #b9aa8c; }
 .btn-small { width: auto; min-height: 40px; padding: 6px 16px; font-size: 14px; border-radius: 999px; }
@@ -357,6 +359,7 @@ details > summary::-webkit-details-marker { display: none; }
 .account-options { margin-top: 20px; }
 .account-options > p { margin-top: 0; font-size: 14px; }
 .account-options > .btn, .account-options > .identity-info { margin-top: 10px; }
+.account-options > .btn-danger { margin-top: 18px; }
 .identity-info { font-size: 14px; }
 .identity-info summary { width: fit-content; padding: 6px 0; color: var(--green); font-weight: 650; }
 .identity-info code { display: block; padding: 8px 10px; border-radius: 10px; background: var(--surface-sunk); overflow-wrap: anywhere; }

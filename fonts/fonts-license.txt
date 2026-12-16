@@ -1,7 +1,7 @@
-Fraunces (fonts/fraunces.woff2)
-Latin subset from Fontsource, instanced to wght 400-800, opsz 9-144, SOFT 60, WONK 0.
+Literata (fonts/literata.woff2)
+Latin subset from Fontsource (Literata 3.103, Google Fonts), instanced to wght 400-800.
 
-Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces) Fraunces-Italic[SOFT,WONK,opsz,wght].ttf: Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)
+Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

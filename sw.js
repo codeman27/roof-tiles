@@ -1,5 +1,5 @@
 const CACHE = "wordwell-local-v20";
-const ASSETS = ["./", "./index.html", "./styles.css", "./boot.js", "./app.js", "./engine.mjs", "./definitions.mjs", "./relay-check.mjs", "./third-party-licenses.txt", "./data/words.txt", "./data/word-list-license.txt", "./data/definitions.json", "./data/definitions-license.txt", "./data/wiktionary-definitions.json", "./data/wiktionary-license.txt", "./manifest.webmanifest", "./brand-logo.png", "./fonts/fraunces.woff2", "./fonts/figtree.woff2", "./fonts/fonts-license.txt", "./icon-192.png", "./icon-512.png"];
+const ASSETS = ["./", "./index.html", "./styles.css", "./boot.js", "./app.js", "./engine.mjs", "./definitions.mjs", "./relay-check.mjs", "./third-party-licenses.txt", "./data/words.txt", "./data/word-list-license.txt", "./data/definitions.json", "./data/definitions-license.txt", "./data/wiktionary-definitions.json", "./data/wiktionary-license.txt", "./manifest.webmanifest", "./brand-logo.png", "./fonts/literata.woff2", "./fonts/figtree.woff2", "./fonts/fonts-license.txt", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE)
