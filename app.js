@@ -131,6 +131,7 @@ let suppressTileClick = false;
 let suppressBoardClick = false;
 let pendingDraws = [0, 0];
 let drawTimer = null;
+const seenInitialDraws = new Set();
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const MOTION_EASE = "cubic-bezier(.2, .8, .2, 1)";
 const TILE_MOTION_MS = 280;
@@ -271,7 +272,7 @@ const RULES = [
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
-  ["Online game privacy", "Both players’ racks are visible while viewing an online game. Going home or switching apps hides your rack and recalls unplayed placements. Game data includes both racks and the bag."],
+  ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."],
   ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. Tap a played tile to look up offline definitions from Open English WordNet and Wiktionary. Some playable words have no definition. This is not an official Scrabble list; names and one-letter words are not supported."]
 ];
 
@@ -292,6 +293,15 @@ function readSave() {
 
 function save() {
   return true;
+}
+
+function localPlayerIndex() {
+  if (!state) return 0;
+  if (onlineGame && gameService) {
+    const index = onlineGame.players.indexOf(gameService.friends.owner);
+    if (index >= 0) return index;
+  }
+  return state.currentPlayer;
 }
 
 function onlineIsTurn() {
@@ -675,7 +685,6 @@ function render() {
   $("swap-tiles").disabled = needsHandoff || state?.over || drawingTiles();
   updateFreshTilesControl();
   $("rack").replaceChildren();
-  $("other-rack").replaceChildren();
   $("board").replaceChildren();
   $("board").inert = drawingTiles();
   $("game-result").hidden = !state?.over || Boolean(onlineGame && onlineGame.status !== "finished");
@@ -730,8 +739,7 @@ function render() {
     $("player-scores").append(card);
   });
   $("last-move").textContent = state.lastMove;
-  $("rack-section").hidden = state.over || Boolean(onlineGame && (onlineBoardLoading || onlineBoardError));
-  $("other-rack-section").hidden = !onlineGame || state.over || onlineBoardLoading || Boolean(onlineBoardError);
+  $("rack-section").hidden = state.over || Boolean(onlineGame && (locked || onlineBoardLoading || onlineBoardError));
   if (state.over) {
     const [a, b] = state.players;
     const resignation = onlineGame?.resignation;
@@ -749,10 +757,7 @@ function render() {
     }
   }
   renderBoard();
-  if (!state.over && (!onlineGame || (!onlineBoardLoading && !onlineBoardError))) {
-    renderRack();
-    if (onlineGame) renderOtherRack();
-  }
+  if (!state.over && (!onlineGame || (!locked && !onlineBoardLoading && !onlineBoardError))) renderRack();
 }
 
 function renderBoard({ deferZoom = false } = {}) {
@@ -829,14 +834,16 @@ function renderRack() {
   cancelTileDrag();
   const rack = $("rack");
   rack.replaceChildren();
-  const letters = state.players[state.currentPlayer].rack;
+  const playerIndex = localPlayerIndex();
+  const letters = state.players[playerIndex].rack;
   const drawing = drawingTiles();
+  const canEdit = onlineCanEdit();
   $("rack").inert = drawing;
   $("board").inert = drawing;
   document.querySelector(".turn-actions").inert = drawing;
   for (let rackIndex = 0; rackIndex < 7; rackIndex++) {
     const letter = letters[rackIndex];
-    if (!letter || rackIndex >= letters.length - pendingDraws[state.currentPlayer]
+    if (!letter || rackIndex >= letters.length - pendingDraws[playerIndex]
       || placements.some(tile => tile.rackIndex === rackIndex)) {
       const space = document.createElement("span");
       space.className = "rack-space";
@@ -847,7 +854,7 @@ function renderRack() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "rack-tile";
-    button.disabled = !onlineCanEdit();
+    button.disabled = !canEdit;
     button.dataset.rackIndex = rackIndex;
     button.setAttribute("aria-label", `${letter === "?" ? "Blank" : letter}, ${POINTS[letter]} points`);
     button.setAttribute("aria-pressed", String(exchanging ? exchangeSelection.has(rackIndex) : selected === rackIndex));
@@ -876,44 +883,14 @@ function renderRack() {
     rack.append(button);
   }
   renderBagCount();
-  $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[state.currentPlayer].name}’s letters`;
+  $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[playerIndex].name}’s letters`;
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
+  $("board-clear").disabled = drawing || !canEdit || (!exchanging && !placements.length);
   $("undo-letter").disabled = exchanging || drawing || !placements.length;
   $("pass-turn").disabled = exchanging || drawing || !onlineCanAct();
   $("swap-tiles").disabled = drawing || !onlineCanAct();
   updateFreshTilesControl();
   updatePreview();
-}
-
-function renderOtherRack() {
-  const rack = $("other-rack");
-  rack.replaceChildren();
-  const playerIndex = 1 - state.currentPlayer;
-  const player = state.players[playerIndex];
-  const pending = pendingDraws[playerIndex];
-  rack.setAttribute("aria-label", `${player.name}’s letters`);
-  for (let rackIndex = 0; rackIndex < 7; rackIndex++) {
-    const letter = player.rack[rackIndex];
-    if (!letter || rackIndex >= player.rack.length - pending) {
-      const space = document.createElement("span");
-      space.className = "rack-space";
-      space.setAttribute("aria-hidden", "true");
-      rack.append(space);
-      continue;
-    }
-    const tile = document.createElement("span");
-    tile.className = "rack-tile";
-    tile.dataset.rackIndex = rackIndex;
-    tile.setAttribute("role", "img");
-    tile.setAttribute("aria-label", `${letter === "?" ? "Blank" : letter}, ${POINTS[letter]} points`);
-    tile.textContent = letter === "?" ? "◇" : letter;
-    const score = document.createElement("small");
-    score.textContent = POINTS[letter];
-    score.setAttribute("aria-hidden", "true");
-    tile.append(score);
-    rack.append(tile);
-  }
-  $("other-rack-heading").textContent = `${player.name}’s letters`;
 }
 
 function updateFreshTilesControl() {
@@ -935,7 +912,7 @@ function updateFreshTilesControl() {
 }
 
 function drawingTiles() {
-  return Boolean(state && !state.over && !locked && pendingDraws[state.currentPlayer]);
+  return Boolean(state && !state.over && !locked && pendingDraws[localPlayerIndex()]);
 }
 
 function renderBagCount() {
@@ -948,23 +925,27 @@ function renderBagCount() {
 function revealDrawnTile() {
   drawTimer = null;
   if (!drawingTiles()) return;
-  pendingDraws[state.currentPlayer]--;
+  const playerIndex = localPlayerIndex();
+  pendingDraws[playerIndex]--;
   save();
   renderRack();
-  const rackIndex = state.players[state.currentPlayer].rack.length - pendingDraws[state.currentPlayer] - 1;
+  const rackIndex = state.players[playerIndex].rack.length - pendingDraws[playerIndex] - 1;
   $("rack").querySelector(`[data-rack-index="${rackIndex}"]`)?.classList.add("tile-arriving");
   if (drawingTiles()) {
     drawTimer = setTimeout(revealDrawnTile, DRAW_INTERVAL_MS);
   } else {
     announce("Your letters are ready.");
-    $("rack").querySelector("button")?.focus({ preventScroll: true });
+    if (onlineCanEdit()) $("rack").querySelector("button")?.focus({ preventScroll: true });
   }
 }
 
 function startTileDraw() {
+  clearTimeout(drawTimer);
+  drawTimer = null;
   if (!drawingTiles()) return;
+  const playerIndex = localPlayerIndex();
   if (reducedMotion.matches) {
-    pendingDraws[state.currentPlayer] = 0;
+    pendingDraws[playerIndex] = 0;
     save();
     renderRack();
     return;
@@ -1524,10 +1505,11 @@ $("reveal-rack")?.addEventListener("click", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && state && !state.over) hideLetters();
-  else if (!document.hidden && activeScreen === "board" && onlineGame && onlineIsTurn()
+  else if (!document.hidden && activeScreen === "board" && onlineGame
     && !onlineBoardLoading && !onlineBoardError) {
     locked = false;
     render();
+    startTileDraw();
   }
 });
 
@@ -1670,37 +1652,13 @@ function onlineConnectionReady(result) {
   return !result.incomplete && result.statuses.some(status => status.state === "ready");
 }
 
-function getRackArrivals(previous, next) {
-  const arrivals = [[], []];
-  if (!previous || !next) return arrivals;
-  const drawn = Math.max(0, previous.bag.length - next.bag.length);
-  if (drawn) {
-    const playerIndex = previous.currentPlayer;
-    const rackLength = next.players[playerIndex].rack.length;
-    arrivals[playerIndex] = Array.from({ length: Math.min(drawn, rackLength) },
-      (_, index) => rackLength - Math.min(drawn, rackLength) + index);
-    return arrivals;
-  }
-  next.players.forEach((player, playerIndex) => {
-    const oldCounts = previous.players[playerIndex].rack.reduce((counts, letter) => {
-      counts[letter] = (counts[letter] ?? 0) + 1;
-      return counts;
-    }, {});
-    const seen = {};
-    player.rack.forEach((letter, rackIndex) => {
-      seen[letter] = (seen[letter] ?? 0) + 1;
-      if (seen[letter] > (oldCounts[letter] ?? 0)) arrivals[playerIndex].push(rackIndex);
-    });
-  });
-  return arrivals;
-}
-
-function animateRackArrivals(arrivals) {
-  if (!state || state.over) return;
-  arrivals.forEach((indices, playerIndex) => {
-    const rack = $(playerIndex === state.currentPlayer ? "rack" : "other-rack");
-    indices.forEach(index => rack.querySelector(`[data-rack-index="${index}"]`)?.classList.add("tile-arriving"));
-  });
+function onlineDrawnCount(previous, game, playerIndex) {
+  if (!previous || !game?.state || game.state.over || previous.currentPlayer !== playerIndex) return 0;
+  const rackLength = game.state.players[playerIndex]?.rack.length ?? 0;
+  const transcript = game.turns?.at(-1)?.body?.turn?.transcript;
+  if (transcript?.action === "exchange") return Math.min(transcript.rackIndices?.length ?? 0, rackLength);
+  if (transcript?.action === "pass") return 0;
+  return Math.min(Math.max(0, previous.bag.length - game.state.bag.length), rackLength);
 }
 
 async function applyOnlineBoard(game, result, force = false) {
@@ -1708,7 +1666,6 @@ async function applyOnlineBoard(game, result, force = false) {
   const service = gameService;
   const changed = onlineGame.head !== game.head;
   const previousState = state;
-  const rackArrivals = changed ? getRackArrivals(previousState, game.state) : [[], []];
   const oldStatus = onlineGame.status;
   const previousReady = onlineReady;
   onlineGame = game;
@@ -1718,6 +1675,8 @@ async function applyOnlineBoard(game, result, force = false) {
     return;
   }
   const version = ++onlineBoardVersion;
+  clearTimeout(drawTimer);
+  drawTimer = null;
   if (changed) {
     clearDraft();
     $("confirm-dialog").close();
@@ -1726,6 +1685,12 @@ async function applyOnlineBoard(game, result, force = false) {
     locked = true;
   }
   state = game.state;
+  const ownerIndex = localPlayerIndex();
+  let drawnCount = changed ? onlineDrawnCount(previousState, game, ownerIndex) : 0;
+  if (!changed && force && !game.state.over && !(game.turns?.length) && !seenInitialDraws.has(game.id)) {
+    seenInitialDraws.add(game.id);
+    drawnCount = game.state.players[ownerIndex]?.rack.length ?? 0;
+  }
   pendingDraws = [0, 0];
   onlineDraftHash = null;
   onlineBoardLoading = true;
@@ -1735,6 +1700,7 @@ async function applyOnlineBoard(game, result, force = false) {
     if (game.status === "active" && game.players[game.state.currentPlayer] === service.friends.owner) {
       const saved = await service.currentDraft(game);
       if (saved?.pendingDraws) {
+        drawnCount = saved.pendingDraws;
         await service.updateDrawProgress(game.id, 0, { expectedHead: game.head });
       }
       if (version !== onlineBoardVersion || service !== gameService || onlineGame?.head !== game.head) return;
@@ -1744,10 +1710,11 @@ async function applyOnlineBoard(game, result, force = false) {
       }
     }
     if (version !== onlineBoardVersion || service !== gameService || onlineGame?.head !== game.head) return;
+    if (drawnCount > 0 && !state.over) pendingDraws[ownerIndex] = drawnCount;
     onlineBoardLoading = false;
-    if (!document.hidden && activeScreen === "board" && onlineIsTurn()) locked = false;
+    if (!document.hidden && activeScreen === "board") locked = false;
     render();
-    animateRackArrivals(rackArrivals);
+    startTileDraw();
   } catch (error) {
     if (version !== onlineBoardVersion || service !== gameService || onlineGame?.head !== game.head) return;
     onlineBoardLoading = false;
@@ -1785,7 +1752,6 @@ async function commitOnlineTurn(action, expectedHead) {
     const result = await service.commitTurn(game.id, action, { expectedHead, expectedDraftHash: onlineDraftHash });
     if (onlineGame?.id === game.id && service === gameService) {
       clearDraft();
-      locked = true;
       onlineBoardNotice = messageSent(result.item) ? "Turn sent." : "Turn saved but not sent. Go to Home, then View your games to retry.";
     }
   } catch (error) {

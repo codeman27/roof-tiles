@@ -52,36 +52,55 @@ test("an unlocked player's turn still permits placing a letter", () => {
   assert.deepEqual(clickBoard({}), [["place", 1]]);
 });
 
-const arrivalsStart = source.indexOf("function getRackArrivals(");
-const arrivalsEnd = source.indexOf("\nfunction animateRackArrivals", arrivalsStart);
-assert.ok(arrivalsStart >= 0 && arrivalsEnd > arrivalsStart, "rack arrival helper must be present");
-const arrivalsSource = source.slice(arrivalsStart, arrivalsEnd);
+const localIndexStart = source.indexOf("function localPlayerIndex(");
+const localIndexEnd = source.indexOf("\nfunction onlineIsTurn", localIndexStart);
+assert.ok(localIndexStart >= 0 && localIndexEnd > localIndexStart, "localPlayerIndex helper must be present");
+const localIndexSource = source.slice(localIndexStart, localIndexEnd);
 
-function rackArrivals(previous, next) {
-  const result = vm.runInNewContext(`${arrivalsSource}\ngetRackArrivals(previous, next)`, { previous, next });
-  return JSON.parse(JSON.stringify(result));
-}
-
-test("online rack draws animate replacement tiles, including duplicate letters", () => {
-  const previous = {
-    currentPlayer: 1, bag: Array(40),
-    players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "E", "F", "G"] }]
-  };
-  const next = {
-    currentPlayer: 0, bag: Array(38),
-    players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "E", "A", "G"] }]
-  };
-  assert.deepEqual(rackArrivals(previous, next), [[], [5, 6]]);
+test("localPlayerIndex always resolves the signed-in player's rack, even on the opponent's turn", () => {
+  const indexWhenMyTurn = vm.runInNewContext(`${localIndexSource}\nlocalPlayerIndex()`, {
+    state: { currentPlayer: 1 },
+    onlineGame: { players: ["friend-pubkey", "owner-pubkey"] },
+    gameService: { friends: { owner: "owner-pubkey" } }
+  });
+  const indexWhenTheirTurn = vm.runInNewContext(`${localIndexSource}\nlocalPlayerIndex()`, {
+    state: { currentPlayer: 0 },
+    onlineGame: { players: ["friend-pubkey", "owner-pubkey"] },
+    gameService: { friends: { owner: "owner-pubkey" } }
+  });
+  assert.equal(indexWhenMyTurn, 1);
+  assert.equal(indexWhenTheirTurn, 1);
 });
 
-test("online exchanges animate letters newly added to either rack", () => {
-  const previous = {
-    currentPlayer: 0, bag: ["X", "Y"],
-    players: [{ rack: ["A", "B", "C"] }, { rack: ["D", "E"] }]
+const drawnStart = source.indexOf("function onlineDrawnCount(");
+const drawnEnd = source.indexOf("\nasync function applyOnlineBoard", drawnStart);
+assert.ok(drawnStart >= 0 && drawnEnd > drawnStart, "onlineDrawnCount helper must be present");
+const drawnSource = source.slice(drawnStart, drawnEnd);
+
+function drawnCount(previous, game, playerIndex) {
+  return vm.runInNewContext(`${drawnSource}\nonlineDrawnCount(previous, game, playerIndex)`, {
+    previous, game, playerIndex
+  });
+}
+
+test("onlineDrawnCount counts replacement tiles drawn by the local player on play and exchange", () => {
+  const previous = { currentPlayer: 1, bag: Array(40), players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "E", "F", "G"] }] };
+  const afterPlay = {
+    state: { currentPlayer: 0, over: false, bag: Array(37), players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "X", "Y", "Z"] }] },
+    turns: [{ body: { turn: { transcript: { action: "play" } } } }]
   };
-  const next = {
-    currentPlayer: 1, bag: ["A", "B"],
-    players: [{ rack: ["A", "X", "C"] }, { rack: ["D", "E"] }]
+  assert.equal(drawnCount(previous, afterPlay, 1), 3);
+  assert.equal(drawnCount(previous, afterPlay, 0), 0);
+
+  const afterExchange = {
+    state: { currentPlayer: 0, over: false, bag: Array(40), players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "E", "X", "Y"] }] },
+    turns: [{ body: { turn: { transcript: { action: "exchange", rackIndices: [5, 6] } } } }]
   };
-  assert.deepEqual(rackArrivals(previous, next), [[1], []]);
+  assert.equal(drawnCount(previous, afterExchange, 1), 2);
+
+  const afterPass = {
+    state: { currentPlayer: 0, over: false, bag: Array(40), players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "E", "F", "G"] }] },
+    turns: [{ body: { turn: { transcript: { action: "pass" } } } }]
+  };
+  assert.equal(drawnCount(previous, afterPass, 1), 0);
 });
