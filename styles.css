@@ -55,11 +55,21 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .app-opening .screen, .app-opening .header-actions, .app-opening #install-offer { display: none; }
+html {
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+}
 body {
   margin: 0;
+  position: fixed;
+  top: var(--app-offset-top, 0px);
+  left: 0;
+  right: 0;
   height: var(--app-height, 100dvh);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: radial-gradient(120% 60% at 50% -8%, #fbf7ee 0%, rgb(251 247 238 / 0) 70%), var(--paper);
   color: var(--ink);
   font-family: var(--font-ui);
@@ -68,6 +78,13 @@ body {
   overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
 }
+body.keyboard-open .site-header { padding: 6px 12px 4px; }
+body.keyboard-open .brand-logo { width: 28px; height: 31px; }
+body.keyboard-open .brand-name { font-size: 21px; }
+body.keyboard-open .build-info { display: none; }
+body.keyboard-open main { padding: 6px 12px 8px; }
+body.keyboard-open dialog[open] { margin-top: calc(var(--app-offset-top, 0px) + 12px); margin-bottom: auto; }
+body.keyboard-open .chat-dialog[open] { margin-top: calc(var(--app-offset-top, 0px) + 8px); }
 button, input, select { font: inherit; }
 button { cursor: pointer; color: inherit; }
 button, a, input { -webkit-tap-highlight-color: transparent; }
@@ -161,6 +178,7 @@ button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 
 /* ---------- Forms & feedback ---------- */
 label { color: var(--ink); }
+input, textarea { scroll-margin-block: 16px; }
 input { width: 100%; min-height: 50px; padding: 10px 14px; background: #fffdf8; color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: 16px; transition: border-color .15s, box-shadow .15s; }
 input::placeholder { color: #7a8175; }
 input:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgb(40 84 69 / .18); }
@@ -212,6 +230,16 @@ details > summary::-webkit-details-marker { display: none; }
 .profile-setup .btn-primary { margin-top: 4px; }
 .profile-feedback { margin-top: 12px; }
 #profile-setup .account-restore { margin-top: 10px; }
+@container app-content (max-height: 480px) {
+  #screen-onboarding { margin-block: 0; }
+  #screen-onboarding .page-heading { margin: 0 0 10px; }
+  #screen-onboarding .page-heading h1 { font-size: 24px; }
+  #screen-onboarding .page-heading > p:last-child { display: none; }
+  .profile-setup { padding: 14px 16px; }
+  .profile-setup > h2 { font-size: 19px; }
+  .profile-setup > p { margin-top: 4px; font-size: 13.5px; }
+  .profile-setup form { margin-top: 10px; gap: 6px; }
+}
 
 /* ---------- Games ---------- */
 #online-game-form { display: grid; gap: 8px; margin-top: 16px; }

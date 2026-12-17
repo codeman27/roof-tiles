@@ -19,15 +19,63 @@ import { NOTIFICATION_PREFERENCE, notificationForMessage } from "./notifications
 
 const $ = id => document.getElementById(id);
 const boardViewport = document.querySelector(".board-viewport");
+function isTextInput(element) {
+  if (!element) return false;
+  if (element.tagName === "TEXTAREA") return true;
+  if (element.tagName !== "INPUT") return false;
+  return !["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"].includes(element.type);
+}
+let lastViewportHeight = 0;
+let viewportScrollFrame = 0;
+function keepFocusedInputVisible() {
+  const active = document.activeElement;
+  if (!isTextInput(active)) return;
+  cancelAnimationFrame(viewportScrollFrame);
+  viewportScrollFrame = requestAnimationFrame(() => {
+    viewportScrollFrame = 0;
+    if (document.activeElement !== active) return;
+    active.scrollIntoView({ block: "center", inline: "nearest" });
+    const screen = active.closest(".screen");
+    const submit = active.closest("form")?.querySelector('button[type="submit"], button:not([type])');
+    if (screen && submit) {
+      const screenRect = screen.getBoundingClientRect();
+      const submitRect = submit.getBoundingClientRect();
+      const inputRect = active.getBoundingClientRect();
+      const overflow = submitRect.bottom - screenRect.bottom;
+      if (overflow > 0 && inputRect.top - (overflow + 8) >= screenRect.top + 8) {
+        screen.scrollTop += overflow + 8;
+      }
+    }
+  });
+}
 function resizeApp() {
   const viewport = window.visualViewport;
   if (viewport && viewport.scale !== 1) return;
-  document.documentElement.style.setProperty("--app-height", `${viewport?.height ?? window.innerHeight}px`);
+  const height = Math.round(viewport?.height ?? window.innerHeight);
+  const offsetTop = Math.max(0, Math.round(viewport?.offsetTop ?? 0));
+  const active = document.activeElement;
+  const keyboardOpen = isTextInput(active) && Boolean(viewport && window.innerHeight - height > 100);
+  document.documentElement.style.setProperty("--app-height", `${height}px`);
+  document.documentElement.style.setProperty("--app-offset-top", `${offsetTop}px`);
+  document.body.classList.toggle("keyboard-open", keyboardOpen);
+  if (height !== lastViewportHeight) {
+    lastViewportHeight = height;
+    if (isTextInput(active)) keepFocusedInputVisible();
+  }
 }
 resizeApp();
 window.addEventListener("resize", resizeApp);
 window.addEventListener("pageshow", resizeApp);
 window.visualViewport?.addEventListener("resize", resizeApp);
+window.visualViewport?.addEventListener("scroll", resizeApp);
+document.addEventListener("focusin", event => {
+  if (!isTextInput(event.target)) return;
+  resizeApp();
+  keepFocusedInputVisible();
+});
+document.addEventListener("focusout", () => {
+  requestAnimationFrame(resizeApp);
+});
 document.addEventListener("gesturestart", event => event.preventDefault(), { passive: false });
 
 const SAVE_KEY = "wordwell-local-v1";
