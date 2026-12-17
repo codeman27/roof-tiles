@@ -50,6 +50,30 @@ test("inbox reports ready only after EOSE and incoming data is saved", async () 
   }
 });
 
+test("distinguishes historical messages from new live messages", async () => {
+  const alice = generateSecretKey();
+  const bob = getPublicKey(generateSecretKey());
+  const historical = createMessage(alice, bob, "friend-request", {}).wrappers.recipient;
+  const live = createMessage(alice, bob, "friend-request", {}).wrappers.recipient;
+  const received = [];
+  const session = new RelaySession(PROFILE_RELAYS[0], bob, {
+    WebSocketImpl: FakeSocket, onStatus: () => {},
+    onEvent: async (event, metadata) => received.push([event.id, metadata.live])
+  });
+  session.start();
+  const socket = FakeSocket.latest;
+  socket.open();
+  try {
+    socket.message(["EVENT", "roof-tiles-inbox", historical]);
+    socket.message(["EOSE", "roof-tiles-inbox"]);
+    socket.message(["EVENT", "roof-tiles-inbox", live]);
+    await session.processing;
+    assert.deepEqual(received, [[historical.id, false], [live.id, true]]);
+  } finally {
+    session.stop();
+  }
+});
+
 test("publishes on the same connection and confirms duplicate acknowledgements", async () => {
   const alice = generateSecretKey();
   const bob = getPublicKey(generateSecretKey());

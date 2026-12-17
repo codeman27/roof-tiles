@@ -106,6 +106,15 @@ export class GameService {
     return this.friends.retry(item.id);
   }
 
+  async sendGameChat(id, text) {
+    const { games } = await this.games();
+    const game = games.find(entry => entry.id === id);
+    if (!game || !game.state || !game.head) {
+      throw new Error("Messages are available once a game has been accepted.");
+    }
+    return this.friends.sendChat(game.peer, text, { gameId: game.id });
+  }
+
   async currentDraft(game) {
     const saved = readDraft(this.friends.secret, game.id, this.friends.storage);
     if (!saved) return null;

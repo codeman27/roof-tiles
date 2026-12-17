@@ -189,7 +189,8 @@ export class RelaySession {
           return;
         }
         this.seen.add(event.id);
-        this.processing = this.processing.then(() => this.onEvent(event));
+        const live = Boolean(this.backfill?.complete && sub === INBOX);
+        this.processing = this.processing.then(() => this.onEvent(event, { live }));
         this.processing.catch(error => this.onStatus({ state: "error", message: `Couldn’t save an incoming message: ${error.message}` }));
       }
     } else if (message[0] === "CLOSED") {

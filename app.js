@@ -6,13 +6,16 @@ import { FriendService } from "./friend-service.mjs";
 import { GameService } from "./game-service.mjs";
 import { DICTIONARY_HASH, hashDictionary } from "./game-history.mjs";
 import { messageSent, readOutbox } from "./outbox.mjs";
+import { readMessages } from "./inbox.mjs";
 import { openMessage, privateKeyBytes } from "./messaging.mjs";
+import { countUnread, deriveChats, markThreadSeen, readChatSeen, threadKey } from "./chat.mjs";
 import { statsForGames, summarizeGame } from "./stats.mjs";
 import { readSummaries, saveSummaries } from "./stats-store.mjs";
 import { decryptBackup, encryptBackup, snapshotAccountSafely } from "./backup.mjs";
 import { deleteAccountWithSession, openAccountSession, restoreWithSession } from "./account-session.mjs";
 import QRCode from "qrcode";
 import { PAIRING_KIND, createPairingOffer, createPairingJoin, pairingTranscript, createPairingApproval, openPairingApproval } from "./pairing.mjs";
+import { NOTIFICATION_PREFERENCE, notificationForMessage } from "./notifications.mjs";
 
 const $ = id => document.getElementById(id);
 const boardViewport = document.querySelector(".board-viewport");
@@ -85,6 +88,12 @@ const tileFlights = new Set();
 let boardSnapshot = null;
 let boardArrivals = null;
 let moveBadgeKey = "";
+let activeChat = null;
+let chatSending = false;
+let chatNotice = "";
+let latestOnlineGames = [];
+let notificationError = "";
+let notificationBusy = false;
 
 function motionAllowed() {
   return !reducedMotion.matches && typeof Element.prototype.animate === "function";
@@ -295,6 +304,7 @@ function showScreen(name, navigationMode = "push") {
   });
   if (!document.body.classList.contains("app-opening")) document.querySelector(`#screen-${name} h1`).focus();
   updateMenu();
+  updateBoardChatButton();
 }
 
 function finishStartup() {
@@ -608,6 +618,7 @@ function render() {
   $("game-content").hidden = needsHandoff;
   document.body.classList.toggle("playing-board", activeScreen === "board" && !needsHandoff);
   updateMenu();
+  updateBoardChatButton();
   $("pass-turn").disabled = needsHandoff || state?.over || exchanging || drawingTiles();
   $("swap-tiles").disabled = needsHandoff || state?.over || drawingTiles();
   updateFreshTilesControl();
@@ -1918,7 +1929,9 @@ function updateOnlineFriendInfo() {
   $("online-game-send").textContent = friend ? `Send game request to ${friend.name}` : "Choose a friend to play";
 }
 
-function friendPickerOption(friend) {
+function friendPickerOption(friend, unread = 0) {
+  const row = document.createElement("div");
+  row.className = "friend-option-row";
   const option = document.createElement("label");
   option.className = "friend-option";
   const input = document.createElement("input");
@@ -1936,7 +1949,8 @@ function friendPickerOption(friend) {
   check.className = "friend-option-check";
   check.setAttribute("aria-hidden", "true");
   option.append(input, avatarFor(friend.name), text, check);
-  return option;
+  row.append(option, createChatButton({ scope: "friend", peer: friend.pubkey, name: friend.name, unread }));
+  return row;
 }
 
 const GAME_GROUP_ORDER = { now: 0, waiting: 1, past: 2 };
@@ -2113,6 +2127,7 @@ async function renderOnlineGames(version) {
     }
     const result = await service.games();
     if (version !== onlineRenderVersion || service !== gameService) return;
+    latestOnlineGames = result.games;
     localGamesLoaded = true;
     updateStats(service, result);
     if (onlineGame) {
@@ -2134,9 +2149,18 @@ async function renderOnlineGames(version) {
       .filter(item => !messageSent(item))
       .map(item => ({ item, message: openMessage(item.wrappers.sender, service.friends.secret) }));
     const previous = selectedOnlineFriend();
-    const optionsKey = JSON.stringify(friends.map(friend => [friend.pubkey, friend.name, friend.code]));
+    const { chats, seen: chatSeen } = currentChats(result.games);
+    const friendUnread = new Map(friends.map(friend => [
+      friend.pubkey,
+      countUnread(chats.friends.get(friend.pubkey), chatSeen.get(threadKey({ peer: friend.pubkey })))
+    ]));
+    const gameUnread = new Map(result.games.map(game => [
+      game.id,
+      countUnread(chats.games.get(game.id), chatSeen.get(threadKey({ peer: game.peer, gameId: game.id })))
+    ]));
+    const optionsKey = JSON.stringify(friends.map(friend => [friend.pubkey, friend.name, friend.code, friendUnread.get(friend.pubkey) ?? 0]));
     if (select.dataset.optionsKey !== optionsKey) {
-      select.replaceChildren(...friends.map(friendPickerOption));
+      select.replaceChildren(...friends.map(friend => friendPickerOption(friend, friendUnread.get(friend.pubkey) ?? 0)));
       const keep = friends.length === 1 ? friends[0].pubkey : previous;
       const input = [...select.querySelectorAll("input")].find(radio => radio.value === keep);
       if (input) input.checked = true;
@@ -2144,7 +2168,8 @@ async function renderOnlineGames(version) {
     }
     updateOnlineFriendInfo();
     const key = JSON.stringify({ games: result.games, friends, busy: [...onlineBusy],
-      seen: [...readSeenResults(service.friends.owner)] });
+      seen: [...readSeenResults(service.friends.owner)],
+      gameUnread: [...gameUnread.entries()] });
     if (key !== onlineListKey) {
       onlineListKey = key;
       const owner = service.friends.owner;
@@ -2213,6 +2238,14 @@ async function renderOnlineGames(version) {
             }
           });
           actions.unshift(open);
+          actions.push(createChatButton({
+            scope: "game",
+            peer: game.peer,
+            name,
+            gameId: game.id,
+            gameLabel: number ? `${number} chat` : "Game chat",
+            unread: gameUnread.get(game.id) ?? 0
+          }));
         }
         const mine = game.players.indexOf(owner);
         const scores = game.state && mine >= 0 ? [
@@ -2228,6 +2261,8 @@ async function renderOnlineGames(version) {
     const connection = result.incomplete ? "Some friend history is missing or unconfirmed."
       : ready ? "" : "Connecting; requests can be saved for retry.";
     status.textContent = [onlineNotice, connection].filter(Boolean).join(" ");
+    updateBoardChatButton();
+    if ($("chat-dialog").open && activeChat?.scope === "game") renderChatDialog();
     localGamesSettled = true;
     finishStartup();
   } catch (error) {
@@ -2313,6 +2348,271 @@ function friendInfo(person) {
   return info;
 }
 
+function currentChats(gamesList = latestOnlineGames) {
+  if (!friendService) return { chats: { friends: new Map(), games: new Map() }, seen: new Map() };
+  try {
+    const friends = friendService.state().friends;
+    const accepted = new Set(friends.map(friend => friend.pubkey));
+    const validGames = new Map();
+    for (const game of gamesList) {
+      if (game?.id && game.peer) validGames.set(game.id, game.peer);
+    }
+    if (onlineGame?.id && onlineGame.peer) validGames.set(onlineGame.id, onlineGame.peer);
+    const messages = readMessages(friendService.secret, friendService.storage);
+    const delivery = new Map(readOutbox(friendService.secret, friendService.storage)
+      .map(item => [item.id, messageSent(item) ? "sent" : "not-sent"]));
+    return {
+      chats: deriveChats(messages, friendService.owner, accepted, validGames, delivery),
+      seen: readChatSeen(friendService.owner, friendService.storage)
+    };
+  } catch {
+    return { chats: { friends: new Map(), games: new Map() }, seen: new Map() };
+  }
+}
+
+function chatIconSvg() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const bubble = document.createElementNS(ns, "path");
+  bubble.setAttribute("d", "M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6.2L7.3 20.5a.5.5 0 0 1-.8-.4V17H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z");
+  const lines = document.createElementNS(ns, "path");
+  lines.setAttribute("d", "M8 9.25h8M8 12.75h5");
+  svg.append(bubble, lines);
+  return svg;
+}
+
+function createChatButton({ scope, peer, name, gameId = null, gameLabel = "", unread = 0 }) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `chat-icon-btn${unread > 0 ? " has-unread" : ""}`;
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-controls", "chat-dialog");
+  const baseLabel = scope === "game"
+    ? `${gameLabel || "Game chat"} with ${name}`
+    : `Message ${name}`;
+  const fullLabel = unread > 0 ? `${baseLabel} (${unread} unread)` : baseLabel;
+  button.setAttribute("aria-label", fullLabel);
+  button.title = fullLabel;
+  button.append(chatIconSvg());
+  if (unread > 0) {
+    const badge = document.createElement("span");
+    badge.className = "chat-badge";
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.setAttribute("aria-hidden", "true");
+    button.append(badge);
+  }
+  button.addEventListener("click", event => {
+    event.stopPropagation();
+    openChat({ scope, peer, name, gameId, gameLabel });
+  });
+  return button;
+}
+
+function formatChatTime(ms) {
+  const date = new Date(ms);
+  const now = new Date();
+  const sameDay = date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate();
+  return sameDay
+    ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleDateString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function boardChatContext() {
+  if (!onlineGame || !friendService) return null;
+  const friends = friendService.state().friends;
+  const friend = friends.find(person => person.pubkey === onlineGame.peer);
+  const peerIndex = onlineGame.players.indexOf(onlineGame.peer);
+  const name = friend?.name ?? state?.players?.[peerIndex]?.name ?? "Your friend";
+  const peerGames = latestOnlineGames.filter(game => game.peer === onlineGame.peer).map(game => game.id).sort();
+  const gameLabel = peerGames.length > 1 ? `Game ${peerGames.indexOf(onlineGame.id) + 1} chat` : "Game chat";
+  return { scope: "game", peer: onlineGame.peer, name, gameId: onlineGame.id, gameLabel };
+}
+
+function updateBoardChatButton() {
+  const button = $("board-chat");
+  const badge = $("board-chat-badge");
+  const visible = activeScreen === "board" && Boolean(onlineGame) && Boolean(friendService);
+  button.hidden = !visible;
+  if (!visible) {
+    badge.hidden = true;
+    return;
+  }
+  const context = boardChatContext();
+  const { chats, seen } = currentChats();
+  const unread = countUnread(
+    chats.games.get(onlineGame.id),
+    seen.get(threadKey({ peer: onlineGame.peer, gameId: onlineGame.id }))
+  );
+  badge.hidden = unread === 0;
+  badge.textContent = unread > 99 ? "99+" : String(unread);
+  const label = unread > 0
+    ? `${context.gameLabel} with ${context.name} (${unread} unread)`
+    : `${context.gameLabel} with ${context.name}`;
+  button.setAttribute("aria-label", label);
+  button.title = label;
+}
+
+function resizeChatInput() {
+  const input = $("chat-input");
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+}
+
+function openChat(target) {
+  if (!friendService || !target?.peer) return;
+  activeChat = {
+    scope: target.scope === "game" ? "game" : "friend",
+    peer: target.peer,
+    name: target.name || "Friend",
+    gameId: target.scope === "game" ? target.gameId : null,
+    gameLabel: target.gameLabel || ""
+  };
+  chatNotice = "";
+  $("chat-avatar").textContent = initial(activeChat.name);
+  $("chat-heading").textContent = activeChat.name;
+  const scope = $("chat-scope");
+  scope.textContent = activeChat.scope === "game" ? (activeChat.gameLabel || "Game chat") : "Direct messages";
+  scope.classList.toggle("is-game", activeChat.scope === "game");
+  $("chat-input").value = "";
+  resizeChatInput();
+  const dialog = $("chat-dialog");
+  if (!dialog.open) dialog.showModal();
+  renderChatDialog({ scrollToEnd: true });
+  $("chat-input").focus();
+}
+
+function renderChatDialog({ scrollToEnd = false } = {}) {
+  const dialog = $("chat-dialog");
+  if (!dialog.open || !activeChat || !friendService) return;
+  const list = $("chat-messages");
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 64;
+  const { chats } = currentChats();
+  const messages = activeChat.scope === "game"
+    ? (chats.games.get(activeChat.gameId) ?? [])
+    : (chats.friends.get(activeChat.peer) ?? []);
+
+  const incomingIds = messages.filter(message => !message.outgoing).map(message => message.id);
+  if (incomingIds.length && markThreadSeen(friendService.owner, threadKey(activeChat), incomingIds, friendService.storage)) {
+    queueMicrotask(() => {
+      renderFriends();
+      updateBoardChatButton();
+    });
+  }
+
+  list.replaceChildren();
+  if (!messages.length) {
+    const empty = document.createElement("p");
+    empty.className = "chat-empty";
+    empty.textContent = activeChat.scope === "game"
+      ? `No messages in this game yet. Say hello to ${activeChat.name}!`
+      : `No direct messages with ${activeChat.name} yet. Say hello!`;
+    list.append(empty);
+  } else {
+    for (const message of messages) {
+      const row = document.createElement("div");
+      row.className = `chat-row ${message.outgoing ? "outgoing" : "incoming"}`;
+      const bubble = document.createElement("div");
+      bubble.className = "chat-bubble";
+      bubble.textContent = message.text;
+      const meta = document.createElement("div");
+      meta.className = "chat-meta";
+      const time = document.createElement("span");
+      time.textContent = formatChatTime(message.sentAt);
+      meta.append(time);
+      if (message.outgoing) {
+        if (friendService.retrying.has(message.id)) {
+          const status = document.createElement("span");
+          status.className = "chat-meta-status";
+          status.textContent = "Sending…";
+          meta.append(status);
+        } else if (message.delivery === "not-sent") {
+          const status = document.createElement("span");
+          status.className = "chat-meta-status not-sent";
+          status.textContent = "Not sent";
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "chat-retry";
+          retry.textContent = "Retry";
+          retry.addEventListener("click", async () => {
+            retry.disabled = true;
+            chatNotice = "";
+            try {
+              const result = await friendService.retry(message.id);
+              if (!messageSent(result.item)) chatNotice = "Still not sent. Check your connection and retry.";
+            } catch (error) {
+              chatNotice = error.message;
+            }
+            renderChatDialog();
+          });
+          meta.append(status, retry);
+        }
+      }
+      row.append(bubble, meta);
+      list.append(row);
+    }
+  }
+
+  const feedback = $("chat-feedback");
+  feedback.textContent = chatNotice;
+  feedback.hidden = !chatNotice;
+  $("chat-send").disabled = chatSending;
+
+  if (scrollToEnd || nearBottom) {
+    list.scrollTop = list.scrollHeight;
+  }
+}
+
+$("board-chat").addEventListener("click", () => {
+  const context = boardChatContext();
+  if (context) openChat(context);
+});
+$("chat-dialog").addEventListener("close", () => {
+  activeChat = null;
+  chatNotice = "";
+});
+$("chat-input").addEventListener("input", resizeChatInput);
+$("chat-input").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $("chat-form").requestSubmit();
+  }
+});
+$("chat-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!activeChat || !friendService || chatSending) return;
+  const input = $("chat-input");
+  const text = input.value;
+  if (!text.trim()) {
+    input.focus();
+    return;
+  }
+  chatSending = true;
+  chatNotice = "";
+  renderChatDialog();
+  try {
+    const target = activeChat;
+    const result = target.scope === "game"
+      ? await gameService.sendGameChat(target.gameId, text)
+      : await friendService.sendChat(target.peer, text);
+    input.value = "";
+    resizeChatInput();
+    if (!messageSent(result.item)) {
+      chatNotice = "Saved on this device, but not sent yet. Reconnect or tap Retry.";
+    }
+  } catch (error) {
+    chatNotice = error.message;
+  } finally {
+    chatSending = false;
+    renderChatDialog({ scrollToEnd: true });
+    if ($("chat-dialog").open) input.focus();
+  }
+});
+
 function renderFriends() {
   scheduleOnlineGames();
   const status = $("social-status");
@@ -2328,7 +2628,12 @@ function renderFriends() {
   }
   try {
     const state = friendService.state();
-    const key = JSON.stringify({ friends: state.friends, requests: state.requests });
+    const { chats, seen: chatSeen } = currentChats();
+    const friendUnread = new Map(state.friends.map(friend => [
+      friend.pubkey,
+      countUnread(chats.friends.get(friend.pubkey), chatSeen.get(threadKey({ peer: friend.pubkey })))
+    ]));
+    const key = JSON.stringify({ friends: state.friends, requests: state.requests, friendUnread: [...friendUnread.entries()] });
     if (key !== socialListKey) {
       socialListKey = key;
       $("friends-list").replaceChildren();
@@ -2336,7 +2641,13 @@ function renderFriends() {
         const item = document.createElement("li");
         const name = document.createElement("strong");
         name.textContent = friend.name;
-        item.append(avatarFor(friend.name), name, friendInfo(friend));
+        const actions = document.createElement("div");
+        actions.className = "friend-row-actions";
+        actions.append(
+          createChatButton({ scope: "friend", peer: friend.pubkey, name: friend.name, unread: friendUnread.get(friend.pubkey) ?? 0 }),
+          friendInfo(friend)
+        );
+        item.append(avatarFor(friend.name), name, actions);
         $("friends-list").append(item);
       }
       $("friends-empty").hidden = state.friends.length > 0;
@@ -2380,6 +2691,8 @@ function renderFriends() {
       : failed ? failed.message : ready === PROFILE_RELAYS.length ? ""
         : ready ? "Some updates may take longer." : "Connecting to friends…";
     status.textContent = [socialNotice, connection].filter(Boolean).join(" ");
+    updateBoardChatButton();
+    if ($("chat-dialog").open) renderChatDialog();
   } catch (error) {
     status.classList.add("error");
     status.textContent = error.message;
@@ -2390,10 +2703,12 @@ function syncFriendService(profile) {
   if (friendService && friendService.owner !== profile?.event?.pubkey) {
     friendService.stop();
     friendService = null;
+    latestOnlineGames = [];
+    if ($("chat-dialog").open) $("chat-dialog").close();
   }
   if (!friendService && profile?.status === "ready") {
     try {
-      friendService = new FriendService(profile, { onChange: renderFriends });
+      friendService = new FriendService(profile, { onChange: renderFriends, onMessage: notifyIncoming });
       if (!document.hidden && startupSettled) friendService.start();
     } catch (error) {
       socialNotice = error.message;
@@ -2564,6 +2879,7 @@ let accountError = "";
 function updateAccountScreen(ready) {
   accountRequired = !ready;
   $("game-menu").hidden = !ready;
+  renderNotificationSettings();
   if (!ready && (activeScreen !== "onboarding" || $("screen-onboarding").hidden)) showScreen("onboarding", "replace");
   else if (ready && activeScreen === "onboarding") showScreen("home", "replace");
 }
@@ -2577,6 +2893,7 @@ function profileFeedback(message, isError = false) {
 }
 
 function renderProfile(message = "", isError = false) {
+  renderNotificationSettings();
   $("delete-account").hidden = true;
   if (!accountLease || accountTransition) {
     if (accountOpening && !startupAccountSettled && bootSnapshot) return;
@@ -3106,9 +3423,108 @@ $("restore-form").addEventListener("submit", async event => {
     if (run === restoreRun) $("restore-submit").disabled = false;
   }
 });
+function renderNotificationSettings() {
+  const offer = $("notification-offer");
+  const toggle = $("notification-toggle");
+  const status = $("notification-status");
+  let preference;
+  try {
+    preference = localStorage.getItem(NOTIFICATION_PREFERENCE);
+  } catch (error) {
+    offer.hidden = true;
+    toggle.disabled = true;
+    status.textContent = `Couldn’t read notification settings: ${error.message}`;
+    return;
+  }
+  const supported = "Notification" in window && "serviceWorker" in navigator && window.isSecureContext;
+  const permission = supported ? Notification.permission : "unavailable";
+  const enabled = preference === "on" && permission === "granted";
+  offer.hidden = accountRequired || !supported || preference !== null || permission === "denied";
+  toggle.textContent = preference === "on" ? "Disable notifications" : "Enable notifications";
+  toggle.disabled = notificationBusy || (preference !== "on" && (!supported || permission === "denied"));
+  const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  status.textContent = notificationError || (!supported
+    ? isAppleMobile ? "On iPhone or iPad, add Roof Tiles to your Home Screen and open it there to enable notifications."
+      : "Notifications are unavailable in this browser or connection."
+    : permission === "denied" ? "Notifications are blocked. Allow them in your device or browser settings first."
+      : enabled ? "Notifications are enabled on this device."
+        : preference === "on" ? "Notification permission is needed. Disable and re-enable notifications to allow them."
+          : "Notifications are off on this device.");
+}
+
+async function setNotifications(enable) {
+  if (notificationBusy) return;
+  notificationError = "";
+  notificationBusy = true;
+  try {
+    let preference = "off";
+    if (enable) {
+      if (!("Notification" in window) || !("serviceWorker" in navigator) || !window.isSecureContext) {
+        throw new Error("Notifications are unavailable in this browser or connection.");
+      }
+      const permission = Notification.permission === "default"
+        ? await Notification.requestPermission() : Notification.permission;
+      if (permission === "granted") preference = "on";
+      else if (permission === "denied") notificationError = "Notifications are blocked. Allow them in your device or browser settings first.";
+      else notificationError = "Notification permission was not granted.";
+    }
+    localStorage.setItem(NOTIFICATION_PREFERENCE, preference);
+  } catch (error) {
+    notificationError = `Couldn’t change notification settings: ${error.message}`;
+  } finally {
+    notificationBusy = false;
+    renderNotificationSettings();
+  }
+}
+
+async function notifyIncoming(message) {
+  const service = friendService;
+  try {
+    if (!service || document.hidden || localStorage.getItem(NOTIFICATION_PREFERENCE) !== "on"
+      || !("Notification" in window) || Notification.permission !== "granted") return;
+    if (message.type === "chat" && $("chat-dialog").open && activeChat) {
+      const incomingKey = message.body?.scope === "game"
+        ? threadKey({ peer: message.author, gameId: message.body.gameId })
+        : threadKey({ peer: message.author });
+      if (incomingKey === threadKey(activeChat)) return;
+    }
+    const social = service.state();
+    const needsGames = message.type !== "friend-request" && !(message.type === "chat" && message.body?.scope === "friend");
+    const gameResult = !needsGames ? { games: [] }
+      : gameService?.friends === service ? await gameService.games() : null;
+    if (!gameResult || service !== friendService || document.hidden
+      || localStorage.getItem(NOTIFICATION_PREFERENCE) !== "on" || Notification.permission !== "granted") return;
+    const notification = notificationForMessage(message, service.owner, social, gameResult.games);
+    if (!notification) return;
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration?.active) throw new Error("The app’s service worker is not ready.");
+    if (service !== friendService || document.hidden || localStorage.getItem(NOTIFICATION_PREFERENCE) !== "on"
+      || Notification.permission !== "granted") return;
+    await registration.showNotification(notification.title, {
+      body: notification.body, tag: notification.tag, icon: "./icon-192.png"
+    });
+  } catch (error) {
+    notificationError = `Couldn’t show a notification: ${error.message}`;
+    renderNotificationSettings();
+  }
+}
+
+$("notification-allow").addEventListener("click", () => setNotifications(true));
+$("notification-decline").addEventListener("click", () => setNotifications(false));
+$("notification-toggle").addEventListener("click", () => {
+  try {
+    setNotifications(localStorage.getItem(NOTIFICATION_PREFERENCE) !== "on");
+  } catch (error) {
+    notificationError = `Couldn’t read notification settings: ${error.message}`;
+    renderNotificationSettings();
+  }
+});
 window.addEventListener("storage", event => {
-  if (event.key === PROFILE_KEY || event.key === null) renderProfile();
-  else if (event.key.startsWith("roof-tiles-inbox-v1:") || event.key.startsWith("roof-tiles-outbox-v1:")) renderFriends();
+  if (event.key === NOTIFICATION_PREFERENCE) renderNotificationSettings();
+  else if (event.key === PROFILE_KEY || event.key === null) renderProfile();
+  else if (event.key.startsWith("roof-tiles-inbox-v1:") || event.key.startsWith("roof-tiles-outbox-v1:")
+    || event.key.startsWith("roof-tiles-chat-seen-v1:")) renderFriends();
   else if (onlineGame && gameService
     && event.key === `roof-tiles-draft-v1:${gameService.friends.owner}:${onlineGame.id}`) {
     onlineBoardVersion++;
@@ -3122,10 +3538,12 @@ window.addEventListener("storage", event => {
   else if (friendService && event.key === `roof-tiles-stats-v1:${friendService.owner}`) renderStats();
 });
 document.addEventListener("visibilitychange", () => {
+  renderNotificationSettings();
   if (!friendService) return;
   if (document.hidden) friendService.stop();
   else if (startupSettled) friendService.start();
 });
+renderNotificationSettings();
 openAccount().finally(() => {
   handleIncomingPairing();
 });

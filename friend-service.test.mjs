@@ -3,6 +3,7 @@ import test from "node:test";
 import { getPublicKey } from "nostr-tools/pure";
 import { registerProfile } from "./identity.mjs";
 import { FriendService } from "./friend-service.mjs";
+import { createMessage, privateKeyBytes } from "./messaging.mjs";
 
 function memoryStorage() {
   const data = new Map();
@@ -22,21 +23,33 @@ class FakeSession {
     if (!this.online) throw new Error("offline");
     const recipient = event.tags.find(tag => tag[0] === "p")[1];
     for (const session of FakeSession.sessions) {
-      if (session.url === this.url && session.pubkey === recipient) await session.onEvent(event);
+      if (session.url === this.url && session.pubkey === recipient) await session.onEvent(event, { live: true });
     }
     return true;
   }
 }
 
-async function player(name, suffix) {
+async function player(name, suffix, onMessage) {
   const storage = memoryStorage();
   const profile = await registerProfile(name, {
     storage, locks, suffix: () => suffix, query: async () => false, publish: async () => true
   });
-  const service = new FriendService(profile, { storage, locks, Session: FakeSession, onChange: () => {} });
+  const service = new FriendService(profile, { storage, locks, Session: FakeSession, onChange: () => {}, onMessage });
   service.start();
   return { profile, service, pubkey: profile.event.pubkey, name, code: profile.code };
 }
+
+test("only new live messages are sent to the notification callback", async () => {
+  FakeSession.sessions = [];
+  const received = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678", message => received.push(message.id));
+  const historical = createMessage(privateKeyBytes(alice.profile.secret), bob.pubkey, "friend-request", {}).wrappers.recipient;
+  await [...bob.service.sessions.values()][0].onEvent(historical, { live: false });
+  assert.deepEqual(received, []);
+  await alice.service.requestFriend(bob);
+  assert.equal(received.length, 1);
+});
 
 test("friend requests and acceptances survive reload and deduplicate relay copies", async () => {
   FakeSession.sessions = [];

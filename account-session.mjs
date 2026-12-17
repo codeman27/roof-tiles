@@ -78,6 +78,7 @@ export async function deleteAccountWithSession(lease, {
       const lockNames = [
         `roof-tiles-game-action:${owner}`,
         `roof-tiles-friend-action:${owner}`,
+        `roof-tiles-chat-action:${owner}`,
         `roof-tiles-inbox-v1:${owner}`,
         `roof-tiles-outbox-v1:${owner}`,
         `roof-tiles-stats-v1:${owner}`,
@@ -98,6 +99,7 @@ export async function deleteAccountWithSession(lease, {
           `roof-tiles-outbox-v1:${owner}`,
           `roof-tiles-stats-v1:${owner}`,
           `roof-tiles-seen-results-v1:${owner}`,
+          `roof-tiles-chat-seen-v1:${owner}`,
           STARTUP_KEY,
           PROFILE_KEY
         );

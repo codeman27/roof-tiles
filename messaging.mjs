@@ -6,7 +6,7 @@ const RUMOR_KIND = 14;
 const MAX_CONTENT = 65536;
 const PUBLIC_KEY = /^[0-9a-f]{64}$/;
 const MESSAGE_TYPES = new Set([
-  "friend-request", "friend-response", "game-request", "game-response", "turn", "resign"
+  "friend-request", "friend-response", "game-request", "game-response", "turn", "resign", "chat"
 ]);
 
 export function privateKeyBytes(value) {

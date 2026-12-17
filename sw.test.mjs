@@ -7,7 +7,7 @@ const source = await readFile(new URL("./sw.js", import.meta.url), "utf8");
 
 function worker({ failInstall = false } = {}) {
   const handlers = {};
-  const calls = { skipped: 0, claimed: 0, deleted: [], opened: [] };
+  const calls = { skipped: 0, claimed: 0, deleted: [], opened: [], focused: 0 };
   const cache = {
     async addAll(requests) {
       assert.ok(requests.length > 10);
@@ -23,12 +23,17 @@ function worker({ failInstall = false } = {}) {
   vm.runInNewContext(source, {
     self: {
       location: { origin: "https://example.test" },
+      registration: { scope: "https://example.test/app/" },
       addEventListener(type, handler) { handlers[type] = handler; },
       async skipWaiting() {
         assert.equal(calls.precached, true);
         calls.skipped++;
       },
-      clients: { async claim() { calls.claimed++; } }
+      clients: {
+        async claim() { calls.claimed++; },
+        async matchAll() { return calls.windows ?? []; },
+        async openWindow(url) { calls.newWindow = url; }
+      }
     },
     caches: {
       async open(name) { calls.opened.push(name); return cache; },
@@ -46,14 +51,26 @@ function worker({ failInstall = false } = {}) {
     dispatch(type, request) {
       let result;
       handlers[type]({
-        request,
+        request, notification: { close() { calls.closed = true; } },
         waitUntil(promise) { result = promise; },
         respondWith(promise) { result = promise; }
       });
+
       return result;
     }
   };
 }
+
+test("notification clicks focus the app or open it if needed", async () => {
+  const sw = worker();
+  sw.calls.windows = [{ url: "https://example.test/app/", focus() { sw.calls.focused++; } }];
+  await sw.dispatch("notificationclick");
+  assert.equal(sw.calls.closed, true);
+  assert.equal(sw.calls.focused, 1);
+  sw.calls.windows = [];
+  await sw.dispatch("notificationclick");
+  assert.equal(sw.calls.newWindow, "https://example.test/app/");
+});
 
 test("updates activate after precaching without waiting for old tabs", async () => {
   const sw = worker();

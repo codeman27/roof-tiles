@@ -79,6 +79,13 @@ The menu's Profile screen shows your name, friend code, and completed-game stats
 including overall and friend records and personal bests. Conflicting or
 incomplete known histories are excluded and flagged; unavailable histories
 may leave the record incomplete.
+Players can opt in to notifications for incoming turns, friend and game requests,
+and game results, and turn them on or off in Profile. The choice is saved on
+this device. Alerts are received only while the app is open and visible, with
+an active internet connection; they are not background or closed-app push
+notifications. On iPhone and iPad, add the app to the Home Screen and open it
+there to use web notifications. If permission is blocked, change it in the
+device or browser settings.
 Account options can delete an account and its saved friends, stats, and unplayed turns from this
 device so a new account can be created. Back up first if you may want to recover this data.
 Deletion does not remove a published name or friend code from online services or other devices.

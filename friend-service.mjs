@@ -5,10 +5,11 @@ import { readMessages, receiveMessage } from "./inbox.mjs";
 import { messageSent, queueMessage, readOutbox, retryMessage } from "./outbox.mjs";
 import { RelaySession } from "./relay-session.mjs";
 import { deriveFriendships } from "./social.mjs";
+import { makeChatBody } from "./chat.mjs";
 
 export class FriendService {
   constructor(profile, { storage = globalThis.localStorage, locks = globalThis.navigator?.locks,
-    onChange, Session = RelaySession } = {}) {
+    onChange, onMessage, Session = RelaySession } = {}) {
     if (!profile || profile.status !== "ready" || typeof onChange !== "function" || !locks) {
       throw new Error("A saved name and supported browser are required.");
     }
@@ -23,10 +24,13 @@ export class FriendService {
     this.statuses = new Map(PROFILE_RELAYS.map(url => [url, { state: "offline" }]));
     this.retrying = new Map();
     this.sessions = new Map(PROFILE_RELAYS.map(url => [url, new Session(url, this.owner, {
-      onEvent: async event => {
+      onEvent: async (event, { live = false } = {}) => {
         const result = await this.locks.request(`roof-tiles-game-action:${this.owner}`, async () =>
           receiveMessage(this.secret, event, { storage: this.storage, locks: this.locks }));
-        if (result.accepted && !result.duplicate) this.onChange();
+        if (result.accepted && !result.duplicate) {
+          this.onChange();
+          if (live && onMessage) await onMessage(result.message);
+        }
       },
       onStatus: status => {
         this.statuses.set(url, status);
@@ -96,6 +100,22 @@ export class FriendService {
       return queueMessage(this.secret, request.pubkey, "friend-response", {
         ...this.profile, requestId, decision
       }, { storage: this.storage, locks: this.locks });
+    });
+    this.onChange();
+    return this.retry(item.id);
+  }
+
+  async sendChat(recipient, text, { gameId = null } = {}) {
+    if (typeof recipient !== "string" || !/^[0-9a-f]{64}$/.test(recipient) || recipient === this.owner) {
+      throw new Error("Choose an accepted friend.");
+    }
+    const body = makeChatBody(text, { gameId });
+    const item = await this.locks.request(`roof-tiles-chat-action:${this.owner}`, async () => {
+      const friend = this.state().friends.find(entry => entry.pubkey === recipient);
+      if (!friend) throw new Error("Choose an accepted friend.");
+      return queueMessage(this.secret, recipient, "chat", body, {
+        storage: this.storage, locks: this.locks
+      });
     });
     this.onChange();
     return this.retry(item.id);

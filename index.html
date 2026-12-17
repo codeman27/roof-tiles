@@ -19,6 +19,7 @@
     <a class="brand" href="#home" aria-label="Roof Tiles home"><img class="brand-logo" src="brand-logo.png" width="40" height="44" alt=""><span class="brand-name">roof tiles<span class="brand-dot">.</span></span></a>
     <div class="header-actions">
       <button type="button" class="icon-btn" id="screen-back" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14.5 6-6 6 6 6"/></svg><span class="icon-btn-label">Back</span></button>
+      <button type="button" class="icon-btn icon-btn-chat" id="board-chat" aria-haspopup="dialog" aria-controls="chat-dialog" aria-label="Open game messages" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 4h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6.2L7.3 20.5a.5.5 0 0 1-.8-.4V17H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><path d="M8 9.25h8M8 12.75h5"/></svg><span class="icon-btn-label">Chat</span><span class="chat-badge" id="board-chat-badge" hidden></span></button>
       <button type="button" class="icon-btn" id="game-menu" aria-haspopup="dialog" aria-controls="game-menu-dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 7h15M4.5 12h15M4.5 17h9"/></svg><span class="icon-btn-label">Menu</span></button>
     </div>
   </header>
@@ -43,6 +44,11 @@
     </section>
     <section id="screen-home" class="screen" hidden aria-labelledby="home-heading">
       <div class="page-heading"><p class="eyebrow home-eyebrow">A LITTLE WORD TIME</p><h1 id="home-heading" tabindex="-1">Good words. Good company.</h1><p class="home-tagline">One word at a time. At your own pace.</p></div>
+      <section class="panel notification-offer" id="notification-offer" aria-labelledby="notification-offer-heading" hidden>
+        <h2 id="notification-offer-heading">Stay in the loop?</h2>
+        <p>Get alerts about turns, requests and results while Roof Tiles is open. Change this anytime in Profile.</p>
+        <div><button type="button" class="btn btn-primary" id="notification-allow">Allow notifications</button> <button type="button" class="btn btn-secondary" id="notification-decline">No thanks</button></div>
+      </section>
       <div class="home-grid">
         <section class="featured-game" aria-labelledby="ready-heading">
           <div class="card-topline"><span class="pill" id="home-turn">Make yourself at home</span><span class="sample-label">With friends</span></div>
@@ -126,6 +132,12 @@
         </div>
       </section>
       <p id="profile-feedback" class="feedback profile-feedback" role="status" hidden></p>
+      <section class="panel notification-settings" aria-labelledby="notification-settings-heading">
+        <h2 id="notification-settings-heading">Notifications</h2>
+        <p>Alerts for turns, requests and results work while Roof Tiles is open and visible. They do not arrive when the app is closed or in the background.</p>
+        <button type="button" class="btn btn-secondary" id="notification-toggle">Enable notifications</button>
+        <p id="notification-status" class="feedback" role="status" aria-live="polite"></p>
+      </section>
       <h2 class="profile-stats-heading">Your stats</h2>
       <p id="stats-status" class="feedback" role="status"></p>
       <p id="stats-empty">Finish an online game to start your record.</p>
@@ -161,7 +173,7 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.15</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.16</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>
@@ -275,6 +287,25 @@
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-heading"><h2 id="confirm-heading"></h2><p id="confirm-description"></p><div class="dialog-actions"><button type="button" class="btn btn-primary" id="confirm-action">Confirm</button><button type="button" class="btn btn-secondary" data-close="confirm-dialog">Keep thinking</button></div></dialog>
   <dialog id="blank-dialog" aria-labelledby="blank-heading"><h2 id="blank-heading">Choose a letter</h2><p>Blanks always score zero.</p><div id="blank-choices" class="blank-choices"></div><button type="button" class="btn btn-secondary" data-close="blank-dialog">Cancel</button></dialog>
+  <dialog id="chat-dialog" class="chat-dialog" aria-labelledby="chat-heading">
+    <div class="chat-header">
+      <span class="avatar" id="chat-avatar" aria-hidden="true"></span>
+      <div class="chat-header-text">
+        <h2 id="chat-heading">Messages</h2>
+        <span class="chat-scope-pill" id="chat-scope">Direct messages</span>
+      </div>
+      <button type="button" class="icon-btn icon-btn-quiet" data-close="chat-dialog" aria-label="Close messages" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
+    </div>
+    <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
+    <p id="chat-feedback" class="feedback chat-feedback" role="status" hidden></p>
+    <form id="chat-form" class="chat-composer" novalidate>
+      <label class="sr-only" for="chat-input">Message</label>
+      <textarea id="chat-input" rows="1" maxlength="1000" placeholder="Write a message…" enterkeyhint="send"></textarea>
+      <button type="submit" class="btn btn-primary chat-send-btn" id="chat-send" aria-label="Send message" title="Send message">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4z"/></svg>
+      </button>
+    </form>
+  </dialog>
   <script src="boot.js"></script>
 </body>
 </html>

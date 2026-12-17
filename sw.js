@@ -16,3 +16,10 @@ self.addEventListener("fetch", event => {
   event.respondWith(caches.open(CACHE).then(cache => cache.match(event.request))
     .then(cached => cached || fetch(event.request)));
 });
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(clients => {
+    const app = clients.find(client => client.url.startsWith(self.registration.scope) && "focus" in client);
+    return app ? app.focus() : self.clients.openWindow(self.registration.scope);
+  }));
+});
