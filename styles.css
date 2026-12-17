@@ -407,6 +407,8 @@ dialog form .btn { margin-top: 6px; }
 #install-dialog .dialog-actions:has(#install-now[hidden]) { grid-template-columns: 1fr; }
 .dialog-intro { margin-top: 4px; }
 #friend-verify-form { margin-top: 18px; }
+.invite-share { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.invite-share .feedback:empty { display: none; }
 #restore-form .restore-confirm { display: flex; align-items: flex-start; gap: 10px; font-weight: 500; }
 #restore-form .restore-confirm input { flex: none; width: 20px; min-height: 20px; margin-top: 2px; }
 .matching-code { color: var(--green); font-family: var(--font-display); font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 8px; text-align: center; }

@@ -52,7 +52,7 @@
           <button type="button" class="btn btn-primary" id="home-play">Start a game <span aria-hidden="true">→</span></button>
           <p class="quiet-note">No rush. Your turn will be here.</p>
         </section>
-        <button type="button" class="home-friend-card" data-goto="friends"><span class="little-star" aria-hidden="true">✳</span><span class="friend-card-text"><span class="friend-card-title">Find a friend</span><span class="friend-card-copy">Share your friend code or enter theirs.</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9.5 6 6 6-6 6"/></svg></button>
+        <button type="button" class="home-friend-card" data-open="invite-dialog"><span class="little-star" aria-hidden="true">✳</span><span class="friend-card-text"><span class="friend-card-title">Add a friend</span><span class="friend-card-copy">Enter their friend code or share yours.</span></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9.5 6 6 6-6 6"/></svg></button>
       </div>
     </section>
     <section id="screen-games" class="screen" hidden aria-labelledby="games-heading">
@@ -61,7 +61,7 @@
       <div id="online-games-list" class="games-list" aria-label="Your games"></div>
       <details class="panel new-game-panel" id="new-game-panel">
         <summary><span class="new-game-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 5v14M5 12h14"/></svg></span><span class="new-game-text"><span class="new-game-title" id="new-game-heading">Start a new game</span><span class="new-game-sub">Invite a friend. It starts when they accept.</span></span></summary>
-        <div id="online-games-find-friend" hidden><p>Add a friend first, then come back here to send a game request.</p><button type="button" class="btn btn-secondary" data-goto="friends">Find a friend →</button></div>
+        <div id="online-games-find-friend" hidden><p id="online-games-find-friend-copy">Add a friend to start playing. Once they accept, you can invite them to a game.</p><button type="button" class="btn btn-primary" data-open="invite-dialog">Add a friend <span aria-hidden="true">→</span></button></div>
         <form id="online-game-form" aria-labelledby="new-game-heading" hidden>
           <fieldset class="friend-picker"><legend class="field-label">Choose a friend</legend><div id="online-game-friend" class="friend-picker-list"></div></fieldset>
           <button type="submit" class="btn btn-primary" id="online-game-send" disabled>Send game request</button>
@@ -91,7 +91,7 @@
     </section>
     <section id="screen-friends" class="screen" hidden aria-labelledby="friends-heading">
       <div class="page-heading"><h1 id="friends-heading" tabindex="-1">Better together.</h1><p>Enter a friend’s code, or share yours with them.</p></div>
-      <div class="friends-actions"><button type="button" class="btn btn-primary" data-open="invite-dialog">Find a friend <span aria-hidden="true">→</span></button><button type="button" class="btn btn-secondary" data-goto="profile">See your friend code <span aria-hidden="true">→</span></button></div>
+      <div class="friends-actions"><button type="button" class="btn btn-primary" data-open="invite-dialog">Add a friend <span aria-hidden="true">→</span></button><button type="button" class="btn btn-secondary" data-goto="profile">See your friend code <span aria-hidden="true">→</span></button></div>
       <section class="panel friends-panel" aria-labelledby="real-friends-heading">
         <h2 id="real-friends-heading">Your friends</h2>
         <p id="friends-empty">Your friends will appear here.</p>
@@ -160,7 +160,7 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.13</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.14</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>
@@ -173,8 +173,8 @@
   </dialog>
   <dialog id="game-details-dialog" aria-labelledby="game-details-heading"><div class="menu-heading"><h2 id="game-details-heading">Game details</h2><button type="button" class="text-btn" data-back="about-dialog">Back</button></div><p id="last-move">No game started yet.</p><p id="bag-count"></p></dialog>
   <dialog id="invite-dialog" aria-labelledby="invite-heading">
-    <div class="menu-heading"><h2 id="invite-heading">Find a friend</h2><button type="button" class="text-btn" data-close="invite-dialog">Done</button></div>
-    <p class="dialog-intro">Ask your friend for their code, like Robin-4821. Find them here, then send a friend request.</p>
+    <div class="menu-heading"><h2 id="invite-heading">Add a friend</h2><button type="button" class="text-btn" data-close="invite-dialog">Done</button></div>
+    <p class="dialog-intro">Enter your friend’s code, like Robin-4821, then send them a friend request.</p>
     <form id="invite-form" novalidate>
       <label for="friend-code-input">Their friend code</label>
       <input id="friend-code-input" name="friend-code" type="text" maxlength="29" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Robin-4821" aria-describedby="invite-feedback">
@@ -189,6 +189,11 @@
       <button type="submit" class="btn btn-secondary">Verify friend</button>
       <p id="friend-verify-feedback" class="feedback" role="status"></p>
     </form>
+    <section class="invite-share" id="invite-share" aria-labelledby="invite-share-heading" hidden>
+      <h3 class="field-label" id="invite-share-heading">Or share your code</h3>
+      <div class="code-row"><code class="friend-code" id="invite-own-code"></code><button type="button" class="btn btn-secondary btn-small" id="invite-copy-code">Copy</button></div>
+      <p id="invite-copy-feedback" class="feedback" role="status"></p>
+    </section>
   </dialog>
   <dialog id="rules-dialog" aria-labelledby="rules-heading"><div class="menu-heading"><h2 id="rules-heading" tabindex="-1">Place your letters</h2><button type="button" class="text-btn" data-back="about-dialog">Back</button></div><p id="rules-copy"></p><p id="rules-license" hidden>Sources: word-list, Wordnik, and ESDB/SCOWL. Includes the UK Advanced Cryptics Dictionary, Copyright (c) J Ross Beresford 1993-1999. All Rights Reserved. <a href="data/word-list-license.txt">Source revisions, licenses and full notices</a>.</p><div class="rule-pagination"><button type="button" class="btn btn-secondary" id="rules-previous">Back</button><span id="rules-page" role="status"></span><button type="button" class="btn btn-primary" id="rules-next">Next</button></div></dialog>
   <dialog id="install-dialog" aria-labelledby="install-heading"><h2 id="install-heading">Install Roof Tiles</h2><p>Keep a shortcut on your Home Screen and enjoy a full-screen game.</p><p id="install-instructions"></p><p id="install-error" class="feedback error" role="alert" hidden></p><div class="dialog-actions"><button type="button" class="btn btn-primary" id="install-now" hidden>Install app</button><button type="button" class="btn btn-secondary" data-close="install-dialog">Keep playing</button></div></dialog>

@@ -461,7 +461,9 @@ document.querySelectorAll("[data-open]").forEach(button => {
       rulesPage = 0;
       renderRules();
     }
+    if (button.dataset.open === "invite-dialog") resetInviteDialog();
     openNavigationDialog(button.dataset.open);
+    if (button.dataset.open === "invite-dialog") $("friend-code-input").focus();
   });
 });
 function renderRules() {
@@ -2031,6 +2033,13 @@ async function renderOnlineGames(version) {
     const friends = service.friends.state().friends;
     $("online-game-form").hidden = friends.length === 0;
     $("online-games-find-friend").hidden = friends.length > 0;
+    if (!friends.length) {
+      const waiting = service.friends.state().requests.find(request => request.outgoing
+        && request.status === "pending" && request.delivery !== "not-sent");
+      $("online-games-find-friend-copy").textContent = waiting
+        ? `Waiting for ${waiting.person?.name ?? "your friend"} to accept your friend request. Once they do, you can invite them to a game.`
+        : "Add a friend to start playing. Once they accept, you can invite them to a game.";
+    }
     const result = await service.games();
     if (version !== onlineRenderVersion || service !== gameService) return;
     localGamesLoaded = true;
@@ -2353,6 +2362,31 @@ function appendFriendRequest(item, match) {
 }
 
 let friendMatches = [];
+function resetInviteDialog() {
+  if ($("friend-search").disabled) return;
+  friendMatches = [];
+  $("friend-code-input").value = "";
+  $("friend-code-input").removeAttribute("aria-invalid");
+  $("friend-results").replaceChildren();
+  $("friend-verify-form").hidden = true;
+  $("friend-verify-key").value = "";
+  $("friend-verify-feedback").textContent = "";
+  $("invite-feedback").classList.remove("error");
+  $("invite-feedback").textContent = "";
+  $("invite-copy-feedback").classList.remove("error");
+  $("invite-copy-feedback").textContent = "";
+}
+$("invite-copy-code").addEventListener("click", async () => {
+  const feedback = $("invite-copy-feedback");
+  try {
+    await navigator.clipboard.writeText($("invite-own-code").textContent);
+    feedback.classList.remove("error");
+    feedback.textContent = "Friend code copied.";
+  } catch (error) {
+    feedback.classList.add("error");
+    feedback.textContent = `Couldn’t copy the code: ${error.message} You can select and copy it instead.`;
+  }
+});
 $("friend-code-input").addEventListener("input", () => {
   friendMatches = [];
   $("friend-results").replaceChildren();
@@ -2518,6 +2552,7 @@ function renderProfile(message = "", isError = false) {
   if (ready) {
     $("profile-name").textContent = profile.name;
     $("profile-code").textContent = profile.code;
+    $("invite-own-code").textContent = profile.code;
     $("menu-player-name").textContent = profile.name;
     $("menu-player-code").textContent = profile.code;
     $("profile-avatar").textContent = $("menu-avatar").textContent = initial(profile.name);
@@ -2525,6 +2560,7 @@ function renderProfile(message = "", isError = false) {
     $("profile-retry").hidden = profile.publishedTo.length === PROFILE_RELAYS.length;
   }
   $("menu-player").hidden = !ready;
+  $("invite-share").hidden = !ready;
   if (!message && profile?.status === "pending") {
     message = "Your name is saved here, but it still needs to connect. Choose Finish setting up to retry.";
   } else if (!message && ready && profile.publishedTo.length < PROFILE_RELAYS.length) {
