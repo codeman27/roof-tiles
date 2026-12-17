@@ -209,7 +209,7 @@ const RULES = [
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
-  ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."],
+  ["Online game privacy", "Both players’ racks are visible while viewing an online game. Going home or switching apps hides your rack and recalls unplayed placements. Game data includes both racks and the bag."],
   ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. Tap a played tile to look up offline definitions from Open English WordNet and Wiktionary. Some playable words have no definition. This is not an official Scrabble list; names and one-letter words are not supported."]
 ];
 
@@ -409,7 +409,7 @@ document.querySelector(".brand").addEventListener("click", event => {
 function openNewGame() {
   $("game-menu-dialog").close();
   if (saveBlocked) return;
-  $("restart-warning").textContent = "Two players, one device. Your other local games will stay saved.";
+  $("restart-warning").textContent = "Start a new online game with a friend.";
   $("names-error").hidden = true;
   $("new-game-dialog").showModal();
 }
@@ -612,10 +612,11 @@ function render() {
   $("swap-tiles").disabled = needsHandoff || state?.over || drawingTiles();
   updateFreshTilesControl();
   $("rack").replaceChildren();
+  $("other-rack").replaceChildren();
   $("board").replaceChildren();
   $("board").inert = drawingTiles();
   $("game-result").hidden = !state?.over || Boolean(onlineGame && onlineGame.status !== "finished");
-  $("board-mode").textContent = onlineGame ? "PLAYING WITH FRIENDS" : "PASS & PLAY";
+  $("board-mode").textContent = onlineGame ? "PLAYING WITH FRIENDS" : "ONLINE GAME";
   $("online-board-status").hidden = !onlineGame;
   $("online-board-retry").hidden = !onlineGame || !onlineBoardError;
   if ($("reveal-rack")) $("reveal-rack").disabled = Boolean(onlineGame && (onlineBoardLoading || onlineBoardError));
@@ -666,7 +667,8 @@ function render() {
     $("player-scores").append(card);
   });
   $("last-move").textContent = state.lastMove;
-  $("rack-section").hidden = state.over || Boolean(onlineGame && (!onlineIsTurn() || locked || onlineBoardLoading || onlineBoardError));
+  $("rack-section").hidden = state.over || Boolean(onlineGame && (onlineBoardLoading || onlineBoardError));
+  $("other-rack-section").hidden = !onlineGame || state.over || onlineBoardLoading || Boolean(onlineBoardError);
   if (state.over) {
     const [a, b] = state.players;
     const resignation = onlineGame?.resignation;
@@ -684,7 +686,10 @@ function render() {
     }
   }
   renderBoard();
-  if (!state.over && (!onlineGame || (onlineIsTurn() && !locked && !onlineBoardLoading && !onlineBoardError))) renderRack();
+  if (!state.over && (!onlineGame || (!onlineBoardLoading && !onlineBoardError))) {
+    renderRack();
+    if (onlineGame) renderOtherRack();
+  }
 }
 
 function renderBoard({ deferZoom = false } = {}) {
@@ -815,6 +820,37 @@ function renderRack() {
   $("swap-tiles").disabled = drawing || !onlineCanAct();
   updateFreshTilesControl();
   updatePreview();
+}
+
+function renderOtherRack() {
+  const rack = $("other-rack");
+  rack.replaceChildren();
+  const playerIndex = 1 - state.currentPlayer;
+  const player = state.players[playerIndex];
+  const pending = pendingDraws[playerIndex];
+  rack.setAttribute("aria-label", `${player.name}’s letters`);
+  for (let rackIndex = 0; rackIndex < 7; rackIndex++) {
+    const letter = player.rack[rackIndex];
+    if (!letter || rackIndex >= player.rack.length - pending) {
+      const space = document.createElement("span");
+      space.className = "rack-space";
+      space.setAttribute("aria-hidden", "true");
+      rack.append(space);
+      continue;
+    }
+    const tile = document.createElement("span");
+    tile.className = "rack-tile";
+    tile.dataset.rackIndex = rackIndex;
+    tile.setAttribute("role", "img");
+    tile.setAttribute("aria-label", `${letter === "?" ? "Blank" : letter}, ${POINTS[letter]} points`);
+    tile.textContent = letter === "?" ? "◇" : letter;
+    const score = document.createElement("small");
+    score.textContent = POINTS[letter];
+    score.setAttribute("aria-hidden", "true");
+    tile.append(score);
+    rack.append(tile);
+  }
+  $("other-rack-heading").textContent = `${player.name}’s letters`;
 }
 
 function updateFreshTilesControl() {
@@ -1335,7 +1371,7 @@ $("play-word").addEventListener("click", () => {
   }
   const action = { action: "play", fresh: Boolean(state.freshTilesUsed), placements: placements.map(tile => ({ ...tile })) };
   const head = onlineGame?.head;
-  askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and hides your letters.`, "Play word", () => {
+  askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and sends it to your opponent.`, "Play word", () => {
     if (onlineGame) return commitOnlineTurn(action, head);
     const drawnCount = Math.min(7 - state.players[state.currentPlayer].rack.length + placements.length, state.bag.length);
     commit(playMove(state, placements, dictionary), drawnCount);
@@ -1366,8 +1402,7 @@ $("pass-turn").addEventListener("click", () => {
   if (!onlineCanAct()) return;
   const head = onlineGame?.head;
   const action = { action: "pass", fresh: Boolean(state.freshTilesUsed) };
-  askConfirmation("Pass this turn?", onlineGame ? "This ends your turn and sends it to your friend."
-    : "This ends your turn. Any unplayed letters return to your rack, and your letters will be hidden for the next person.",
+  askConfirmation("Pass this turn?", "This ends your turn and sends it to your opponent.",
   "Pass turn", () => onlineGame ? commitOnlineTurn(action, head) : commit(passTurn(state)));
 });
 function exchangeAction() {
@@ -1572,10 +1607,45 @@ function onlineConnectionReady(result) {
   return !result.incomplete && result.statuses.some(status => status.state === "ready");
 }
 
+function getRackArrivals(previous, next) {
+  const arrivals = [[], []];
+  if (!previous || !next) return arrivals;
+  const drawn = Math.max(0, previous.bag.length - next.bag.length);
+  if (drawn) {
+    const playerIndex = previous.currentPlayer;
+    const rackLength = next.players[playerIndex].rack.length;
+    arrivals[playerIndex] = Array.from({ length: Math.min(drawn, rackLength) },
+      (_, index) => rackLength - Math.min(drawn, rackLength) + index);
+    return arrivals;
+  }
+  next.players.forEach((player, playerIndex) => {
+    const oldCounts = previous.players[playerIndex].rack.reduce((counts, letter) => {
+      counts[letter] = (counts[letter] ?? 0) + 1;
+      return counts;
+    }, {});
+    const seen = {};
+    player.rack.forEach((letter, rackIndex) => {
+      seen[letter] = (seen[letter] ?? 0) + 1;
+      if (seen[letter] > (oldCounts[letter] ?? 0)) arrivals[playerIndex].push(rackIndex);
+    });
+  });
+  return arrivals;
+}
+
+function animateRackArrivals(arrivals) {
+  if (!state || state.over) return;
+  arrivals.forEach((indices, playerIndex) => {
+    const rack = $(playerIndex === state.currentPlayer ? "rack" : "other-rack");
+    indices.forEach(index => rack.querySelector(`[data-rack-index="${index}"]`)?.classList.add("tile-arriving"));
+  });
+}
+
 async function applyOnlineBoard(game, result, force = false) {
   if (!onlineGame || onlineGame.id !== game.id || !gameService) return;
   const service = gameService;
   const changed = onlineGame.head !== game.head;
+  const previousState = state;
+  const rackArrivals = changed ? getRackArrivals(previousState, game.state) : [[], []];
   const oldStatus = onlineGame.status;
   const previousReady = onlineReady;
   onlineGame = game;
@@ -1614,6 +1684,7 @@ async function applyOnlineBoard(game, result, force = false) {
     onlineBoardLoading = false;
     if (!document.hidden && activeScreen === "board" && onlineIsTurn()) locked = false;
     render();
+    animateRackArrivals(rackArrivals);
   } catch (error) {
     if (version !== onlineBoardVersion || service !== gameService || onlineGame?.head !== game.head) return;
     onlineBoardLoading = false;

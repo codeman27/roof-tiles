@@ -51,3 +51,37 @@ test("locked and opponent-turn boards cannot place or recall letters", () => {
 test("an unlocked player's turn still permits placing a letter", () => {
   assert.deepEqual(clickBoard({}), [["place", 1]]);
 });
+
+const arrivalsStart = source.indexOf("function getRackArrivals(");
+const arrivalsEnd = source.indexOf("\nfunction animateRackArrivals", arrivalsStart);
+assert.ok(arrivalsStart >= 0 && arrivalsEnd > arrivalsStart, "rack arrival helper must be present");
+const arrivalsSource = source.slice(arrivalsStart, arrivalsEnd);
+
+function rackArrivals(previous, next) {
+  const result = vm.runInNewContext(`${arrivalsSource}\ngetRackArrivals(previous, next)`, { previous, next });
+  return JSON.parse(JSON.stringify(result));
+}
+
+test("online rack draws animate replacement tiles, including duplicate letters", () => {
+  const previous = {
+    currentPlayer: 1, bag: Array(40),
+    players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "E", "F", "G"] }]
+  };
+  const next = {
+    currentPlayer: 0, bag: Array(38),
+    players: [{ rack: ["A"] }, { rack: ["A", "B", "C", "D", "E", "A", "G"] }]
+  };
+  assert.deepEqual(rackArrivals(previous, next), [[], [5, 6]]);
+});
+
+test("online exchanges animate letters newly added to either rack", () => {
+  const previous = {
+    currentPlayer: 0, bag: ["X", "Y"],
+    players: [{ rack: ["A", "B", "C"] }, { rack: ["D", "E"] }]
+  };
+  const next = {
+    currentPlayer: 1, bag: ["A", "B"],
+    players: [{ rack: ["A", "X", "C"] }, { rack: ["D", "E"] }]
+  };
+  assert.deepEqual(rackArrivals(previous, next), [[1], []]);
+});

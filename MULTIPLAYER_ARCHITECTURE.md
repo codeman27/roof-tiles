@@ -1,14 +1,14 @@
-# Online friends multiplayer: architecture proposal
+# Online friends multiplayer architecture
 
-Status: **proposal for review; not implemented**. This document describes a
-friends-only, two-player game using Nostr for communication, while keeping
-Nostr terminology out of the normal player experience.
+Status: **reference**. The app is online-only and provides a friends-only,
+two-player game using Nostr for communication, while keeping Nostr terminology
+out of the normal player experience.
 
 ## Goals and decisions to confirm
 
-- Replace pass-and-play as the main experience with online games between
-  friends. The installed app may still cache its interface and dictionary,
-  but an internet connection is needed to exchange and confirm turns.
+- Provide online games between friends. The installed app may still cache its
+  interface and dictionary, but an internet connection is needed to exchange
+  and confirm turns.
 - Preserve the warm, unhurried design and make the app comfortable for older
   players and people who benefit from simple, focused interfaces.
 - Publish gameplay changes only when a turn ends. Friend requests, game
@@ -17,20 +17,19 @@ Nostr terminology out of the normal player experience.
   gameplay updates.
 - Show cached information immediately and connect in the background. Never
   present stale or unsent progress as confirmed.
-- Link devices without an account server or mandatory key backup; discard the old
-  pass-and-play test saves when the online-only version ships. Primal and
+- Link devices without an account server or mandatory key backup. Primal and
   nos.lol are the selected initial relays, subject to compatibility checks.
 
 ## Current starting point
 
-- [`index.html`](./index.html) and [`app.js`](./app.js) provide local
-  pass-and-play, a games list, and a nonfunctional Friends preview.
+- [`index.html`](./index.html) and [`app.js`](./app.js) provide online game
+  flows, a games list, and Friends.
 - [`engine.mjs`](./engine.mjs) stores the board, both players' racks, and
   the ordered bag together. It validates moves with the bundled dictionary,
   supports pass and exchange, and lets a player use Fresh tiles during a turn.
   Shuffles currently default to `Math.random`.
-- Local saves, draw-animation progress and Fresh tiles usage are stored in the
-  browser. Unplayed placements are currently cleared when letters are hidden.
+- Online game state, draw-animation progress and Fresh tiles usage are stored
+  locally. Unplayed placements are cleared when letters are hidden.
 - [`sw.js`](./sw.js) caches the app shell and dictionary, not multiplayer
   traffic. The current build is a static site with no application server.
 
@@ -592,12 +591,9 @@ identity/relay setup are separate exceptions.
 
 ## Existing games and rollout
 
-Do not convert local games into online games: they were for testing and have
-no authenticated participants or shared history. **Decision:** delete the
-existing local game saves as part of the online-only rollout; no archive or
-migration is needed. This is a future implementation step, not a deletion
-performed by this document. Keep offline asset caching, but revise all
-“offline play” and local-game wording when multiplayer ships.
+Only accepted online games have authenticated participants and shared
+history. Keep offline asset caching, but do not present offline play as a
+game mode.
 
 Suggested implementation gates:
 

@@ -4,8 +4,7 @@ We will build one feature at a time. After each feature, test the steps below
 before moving on. When a feature is approved, its boxes are checked; testing
 notes distinguish simulated checks from live checks.
 
-The app is online-only. The legacy pass-and-play test-save key is removed on
-startup and no local test games are listed or playable.
+The app is online-only. Only accepted friend games can be opened and played.
 
 ## 1. Check online connections
 

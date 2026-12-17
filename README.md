@@ -41,14 +41,12 @@ Returned letters can reappear; at least seven tiles must be available between
 the rack and bag. Uses and draw progress are saved, including across reloads.
 Older games start with three uses per player, except that a Fresh tiles use on
 the current turn is counted; earlier uses were not recorded.
-Roof Tiles is online-only. Old pass-and-play test saves are removed when the
-app opens; they are not listed or recoverable. Game details and instructions
-are under About.
+Roof Tiles is online-only. Game details and instructions are under About.
 On first launch, create an account or restore an existing encrypted backup.
 After setup, Home welcomes you by name. Share your friend code or find a friend by theirs; once a friend
 request is accepted, send a game request from Your games.
 On reopening, a cached local startup summary renders Home immediately on the
-first paint while the account, dictionary, local game history, and relay
+first paint while the account, dictionary, online game history, and relay
 connections finish verifying in the background. If no cached summary exists
 yet, a neutral opening screen stays visible until local data is ready, rather
 than flashing account setup or an empty game list.
