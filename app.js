@@ -26,6 +26,7 @@ function isTextInput(element) {
   return !["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"].includes(element.type);
 }
 let lastViewportHeight = 0;
+let lastViewportOffsetTop = -1;
 let viewportScrollFrame = 0;
 function keepFocusedInputVisible() {
   const active = document.activeElement;
@@ -55,13 +56,16 @@ function resizeApp() {
   const offsetTop = Math.max(0, Math.round(viewport?.offsetTop ?? 0));
   const active = document.activeElement;
   const keyboardOpen = isTextInput(active) && Boolean(viewport && window.innerHeight - height > 100);
-  document.documentElement.style.setProperty("--app-height", `${height}px`);
-  document.documentElement.style.setProperty("--app-offset-top", `${offsetTop}px`);
-  document.body.classList.toggle("keyboard-open", keyboardOpen);
   if (height !== lastViewportHeight) {
     lastViewportHeight = height;
+    document.documentElement.style.setProperty("--app-height", `${height}px`);
     if (isTextInput(active)) keepFocusedInputVisible();
   }
+  if (offsetTop !== lastViewportOffsetTop) {
+    lastViewportOffsetTop = offsetTop;
+    document.documentElement.style.setProperty("--app-offset-top", `${offsetTop}px`);
+  }
+  document.body.classList.toggle("keyboard-open", keyboardOpen);
 }
 resizeApp();
 window.addEventListener("resize", resizeApp);
@@ -73,7 +77,8 @@ document.addEventListener("focusin", event => {
   resizeApp();
   keepFocusedInputVisible();
 });
-document.addEventListener("focusout", () => {
+document.addEventListener("focusout", event => {
+  if (!isTextInput(event.target) && !document.body.classList.contains("keyboard-open")) return;
   requestAnimationFrame(resizeApp);
 });
 document.addEventListener("gesturestart", event => event.preventDefault(), { passive: false });
@@ -666,7 +671,6 @@ function render() {
   $("game-content").hidden = needsHandoff;
   document.body.classList.toggle("playing-board", activeScreen === "board" && !needsHandoff);
   updateMenu();
-  updateBoardChatButton();
   $("pass-turn").disabled = needsHandoff || state?.over || exchanging || drawingTiles();
   $("swap-tiles").disabled = needsHandoff || state?.over || drawingTiles();
   updateFreshTilesControl();

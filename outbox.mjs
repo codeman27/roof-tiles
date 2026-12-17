@@ -3,6 +3,7 @@ import { PROFILE_RELAYS, publishProfileRelay } from "./identity.mjs";
 import { createMessage, openMessage } from "./messaging.mjs";
 
 const PREFIX = "roof-tiles-outbox-v1:";
+const outboxCache = new WeakMap();
 
 function assertStorage(storage, owner) {
   let raw;
@@ -50,6 +51,16 @@ export function messageSent(item) {
 
 export function readOutbox(secret, storage = globalThis.localStorage) {
   const owner = getPublicKey(secret);
+  let raw;
+  try {
+    raw = storage.getItem(PREFIX + owner);
+  } catch (error) {
+    throw new Error("Couldn’t open pending messages on this device.", { cause: error });
+  }
+  if (!raw) return [];
+  const byOwner = outboxCache.get(storage);
+  const cached = byOwner?.get(owner);
+  if (cached && cached.raw === raw) return [...cached.items];
   const saved = assertStorage(storage, owner);
   for (const item of saved.items) {
     let message;
@@ -62,7 +73,12 @@ export function readOutbox(secret, storage = globalThis.localStorage) {
       throw new Error("Pending messages are damaged. They have not been replaced.");
     }
   }
-  return saved.items;
+  if (storage && typeof storage === "object") {
+    const map = byOwner ?? new Map();
+    if (!byOwner) outboxCache.set(storage, map);
+    map.set(owner, { raw, items: saved.items });
+  }
+  return [...saved.items];
 }
 
 export async function queueMessage(secret, recipient, type, body, {

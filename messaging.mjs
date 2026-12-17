@@ -8,6 +8,8 @@ const PUBLIC_KEY = /^[0-9a-f]{64}$/;
 const MESSAGE_TYPES = new Set([
   "friend-request", "friend-response", "game-request", "game-response", "turn", "resign", "chat"
 ]);
+const OPEN_CACHE_LIMIT = 4096;
+const openMessageCache = new Map();
 
 export function privateKeyBytes(value) {
   if (typeof value !== "string" || !PUBLIC_KEY.test(value)) throw new Error("Invalid account key.");
@@ -37,6 +39,16 @@ export function createMessage(secret, recipient, type, body) {
 export function openMessage(event, secret) {
   if (!(secret instanceof Uint8Array) || secret.length !== 32) throw new Error("Invalid account key.");
   const ownKey = getPublicKey(secret);
+  const cacheKey = event && typeof event.id === "string" && typeof event.sig === "string"
+    ? `${ownKey}:${event.id}:${event.sig}` : null;
+  let serializedEvent = null;
+  if (cacheKey) {
+    const cached = openMessageCache.get(cacheKey);
+    if (cached) {
+      serializedEvent = JSON.stringify(event);
+      if (cached.raw === serializedEvent) return cached.message;
+    }
+  }
   if (!event || event.kind !== 1059 || typeof event.content !== "string"
     || event.content.length > MAX_CONTENT * 3 || !Array.isArray(event.tags)
     || event.tags.filter(tag => Array.isArray(tag) && tag[0] === "p").length !== 1
@@ -62,5 +74,12 @@ export function openMessage(event, secret) {
     || payload.recipient === rumor.pubkey) {
     throw new Error("Invalid message contents.");
   }
-  return { id: rumor.id, author: rumor.pubkey, recipient: payload.recipient, type: payload.type, body: payload.body };
+  const message = { id: rumor.id, author: rumor.pubkey, recipient: payload.recipient, type: payload.type, body: payload.body };
+  if (cacheKey) {
+    if (openMessageCache.size >= OPEN_CACHE_LIMIT) {
+      openMessageCache.delete(openMessageCache.keys().next().value);
+    }
+    openMessageCache.set(cacheKey, { raw: serializedEvent ?? JSON.stringify(event), message });
+  }
+  return message;
 }
