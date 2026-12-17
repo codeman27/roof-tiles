@@ -138,9 +138,13 @@ const TILE_MOTION_MS = 280;
 const BOARD_ZOOM_MS = TILE_MOTION_MS;
 const DRAW_INTERVAL_MS = 120;
 const PLAYED_TILE_MS = 360;
+const GLINT_DELAY_MS = 180;
+const GLINT_MS = 850;
+const SCORE_GAIN_MS = 1300;
 const tileFlights = new Set();
 let boardSnapshot = null;
 let boardArrivals = null;
+let scoreMemory = null;
 let moveBadgeKey = "";
 let activeChat = null;
 let chatSending = false;
@@ -250,11 +254,13 @@ function animatePlayedTiles(board) {
   boardSnapshot = { key, letters };
   if (!motionAllowed() || boardArrivals?.key !== key) return;
   const elapsed = now - boardArrivals.start;
-  const totalDuration = PLAYED_TILE_MS + Math.max(0, boardArrivals.indices.length - 1) * 55;
-  if (elapsed >= totalDuration) {
+  const stagger = Math.max(0, boardArrivals.indices.length - 1) * 55;
+  if (elapsed >= Math.max(PLAYED_TILE_MS, GLINT_DELAY_MS + GLINT_MS) + stagger) {
     boardArrivals = null;
     return;
   }
+  const sparked = boardArrivals.sparked;
+  boardArrivals.sparked = true;
   boardArrivals.indices.forEach((index, order) => {
     const cell = board.children[index];
     if (!cell || !state.board[index]) return;
@@ -263,7 +269,59 @@ function animatePlayedTiles(board) {
       { opacity: 1, scale: "1", filter: "drop-shadow(0 0 0 rgb(48 38 20 / 0))" }
     ], { duration: PLAYED_TILE_MS, delay: order * 55, easing: MOTION_EASE, fill: "backwards" });
     animation.currentTime = elapsed;
+    // Re-renders rebuild the cells, so resume the glint where it left off.
+    cell.classList.add("glint");
+    cell.style.setProperty("--glint-delay", `${order * 55 + GLINT_DELAY_MS - elapsed}ms`);
+    if (!sparked) setTimeout(() => releaseEmbers(index), Math.max(0, order * 55 + GLINT_DELAY_MS + 40 - elapsed));
   });
+}
+
+// Warm sparks drift up from freshly played tiles, like embers off the lamp.
+function releaseEmbers(index) {
+  const cell = $("board").children[index];
+  if (!cell || !motionAllowed()) return;
+  const rect = cell.getBoundingClientRect();
+  if (!rect.width) return;
+  for (let i = 0; i < 5; i++) {
+    const ember = document.createElement("span");
+    ember.className = "ember";
+    ember.setAttribute("aria-hidden", "true");
+    ember.style.left = `${rect.left + rect.width * (.2 + Math.random() * .6)}px`;
+    ember.style.top = `${rect.top + rect.height * .4}px`;
+    ember.style.setProperty("--dx", `${(Math.random() - .5) * 36}px`);
+    ember.style.setProperty("--dy", `${-28 - Math.random() * 42}px`);
+    ember.style.animationDelay = `${Math.random() * 120}ms`;
+    ember.addEventListener("animationend", () => ember.remove());
+    document.body.append(ember);
+  }
+}
+
+// Count the score up and float a "+N" chip; elapsed lets a re-render pick up mid-animation.
+function animateScoreGain(card, score, { from, to }, elapsed) {
+  const start = performance.now() - elapsed;
+  const valueAt = now => {
+    const t = Math.min(1, (now - start) / 700);
+    return { t, value: Math.round(from + (to - from) * (1 - (1 - t) ** 3)) };
+  };
+  const step = now => {
+    if (!score.isConnected) return;
+    const { t, value } = valueAt(now);
+    score.textContent = value;
+    if (t < 1) requestAnimationFrame(step);
+  };
+  score.textContent = valueAt(performance.now()).value;
+  requestAnimationFrame(step);
+  if (elapsed < 550) {
+    score.classList.add("score-bump");
+    score.style.animationDelay = `${-elapsed}ms`;
+  }
+  const chip = document.createElement("span");
+  chip.className = "score-gain";
+  chip.setAttribute("aria-hidden", "true");
+  chip.textContent = `+${to - from}`;
+  chip.style.animationDelay = `${-elapsed}ms`;
+  chip.addEventListener("animationend", () => chip.remove());
+  card.append(chip);
 }
 const RULES = [
   ["Place your letters", "Tap a rack letter, then a board square, or drag it there. The board zooms in after your first letter; drag an empty area to see the rest. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile to recall it, use the undo button to recall letters one at a time, or use Recall letters to take them all back. Your first word must cross the center star and have at least two letters."],
@@ -712,30 +770,34 @@ function render() {
   renderBagCount();
   if (needsHandoff) return;
   $("player-scores").replaceChildren();
+  const you = localPlayerIndex();
+  const scoreKey = boardMotionKey();
+  const previousScores = scoreMemory?.key === scoreKey ? scoreMemory : null;
+  const scoreGains = previousScores?.gains ?? {};
+  const scoredAt = performance.now();
+  scoreMemory = { key: scoreKey, scores: state.players.map(player => player.score), gains: scoreGains };
   state.players.forEach((player, index) => {
     const card = document.createElement("div");
-    card.className = `player-score${index === state.currentPlayer && !state.over ? " current" : ""}`;
+    card.className = `player-score ${index === you ? "you" : "opponent"}${index === state.currentPlayer && !state.over ? " current" : ""}`;
     const label = document.createElement("span");
-    label.textContent = player.name;
-    const turn = document.createElement("small");
-    turn.textContent = state.over ? (onlineGame && onlineGame.status !== "finished" ? "Unconfirmed score" : "Final score") : (index === state.currentPlayer
-      ? (onlineGame && !onlineIsTurn() ? "Their turn" : "Your turn") : "Next turn");
-    label.append(turn);
+    label.className = "player-name";
+    const name = document.createElement("span");
+    name.textContent = player.name;
+    const status = document.createElement("small");
+    const lastPlay = player.lastPlay ? `Played ${player.lastPlay.words.join(" + ")} · ${player.lastPlay.score}` : "No plays yet";
+    status.textContent = state.over ? (onlineGame && onlineGame.status !== "finished" ? "Unconfirmed score" : "Final score")
+      : index === state.currentPlayer ? (onlineGame && !onlineIsTurn() ? "Their turn" : "Your turn") : lastPlay;
+    if (player.lastPlay) card.title = `Last play: ${player.lastPlay.words.join(" + ")} for ${player.lastPlay.score} points.`;
+    label.append(name, status);
     const score = document.createElement("strong");
     score.textContent = player.score;
-    const last = document.createElement("small");
-    last.className = "player-last-play";
-    const words = document.createElement("span");
-    words.textContent = player.lastPlay ? `Last: ${player.lastPlay.words.join(" + ")}` : "Last: —";
-    last.append(words);
-    if (player.lastPlay) {
-      const points = document.createElement("span");
-      points.textContent = `+${player.lastPlay.score} pts`;
-      last.append(points);
-      last.title = `Last play: ${player.lastPlay.words.join(" + ")} for ${player.lastPlay.score} points.`;
-      last.setAttribute("aria-label", last.title);
+    card.append(avatarFor(player.name), label, score);
+    const before = previousScores?.scores[index];
+    if (before !== undefined && player.score > before) scoreGains[index] = { from: before, to: player.score, start: scoredAt };
+    const gain = scoreGains[index];
+    if (gain?.to === player.score && scoredAt - gain.start < SCORE_GAIN_MS && motionAllowed()) {
+      animateScoreGain(card, score, gain, scoredAt - gain.start);
     }
-    card.append(label, score, last);
     $("player-scores").append(card);
   });
   $("last-move").textContent = state.lastMove;
@@ -792,7 +854,9 @@ function renderBoard({ deferZoom = false } = {}) {
     } else {
       if (premium.word > 1) cell.classList.add("word-bonus");
       if (premium.letter > 1) cell.classList.add("letter-bonus");
+      if (premium.word > 2 || premium.letter > 2) cell.classList.add("triple");
       const center = index === Math.floor(state.board.length / 2);
+      if (center) cell.classList.add("center");
       cell.textContent = center ? "★" : premium.label;
       cell.setAttribute("aria-label", `${coordinate}: ${center ? "center star, " : ""}${premium.label || "empty"}`);
     }
@@ -983,8 +1047,15 @@ function updatePreview() {
   } else {
     moveBadgeKey = "";
   }
-  $("play-word").textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
-  $("play-word").disabled = drawingTiles() || !onlineCanAct() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
+  const playWord = $("play-word");
+  playWord.textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
+  if (!exchanging && result?.valid) {
+    const points = document.createElement("span");
+    points.className = "play-points";
+    points.textContent = `+${result.score}`;
+    playWord.append(points);
+  }
+  playWord.disabled = drawingTiles() || !onlineCanAct() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
 }
 
 function announce(message, visible = false) {
@@ -2631,6 +2702,12 @@ $("chat-form").addEventListener("submit", async event => {
   }
 });
 
+function updateFriendsBadge(count) {
+  const badge = $("home-friends-badge");
+  badge.hidden = count <= 0;
+  badge.textContent = count > 99 ? "99+ new" : `${count} new`;
+}
+
 function renderFriends() {
   scheduleOnlineGames();
   const status = $("social-status");
@@ -2638,7 +2715,8 @@ function renderFriends() {
     $("friends-list").replaceChildren();
     $("friend-requests").replaceChildren();
     $("friends-empty").hidden = false;
-    $("requests-empty").hidden = false;
+    $("friend-requests-group").hidden = true;
+    updateFriendsBadge(0);
     status.classList.remove("error");
     status.textContent = socialNotice || "Create your name to connect with friends.";
     socialListKey = "";
@@ -2656,16 +2734,20 @@ function renderFriends() {
       socialListKey = key;
       $("friends-list").replaceChildren();
       for (const friend of state.friends) {
+        const unread = friendUnread.get(friend.pubkey) ?? 0;
         const item = document.createElement("li");
+        const text = document.createElement("div");
+        text.className = "friend-row-text";
         const name = document.createElement("strong");
         name.textContent = friend.name;
+        const detail = document.createElement("span");
+        detail.className = unread > 0 ? "friend-row-unread" : "";
+        detail.textContent = unread > 0 ? `${unread} new message${unread === 1 ? "" : "s"}` : friend.code;
+        text.append(name, detail);
         const actions = document.createElement("div");
         actions.className = "friend-row-actions";
-        actions.append(
-          createChatButton({ scope: "friend", peer: friend.pubkey, name: friend.name, unread: friendUnread.get(friend.pubkey) ?? 0 }),
-          friendInfo(friend)
-        );
-        item.append(avatarFor(friend.name), name, actions);
+        actions.append(createChatButton({ scope: "friend", peer: friend.pubkey, name: friend.name, unread }));
+        item.append(avatarFor(friend.name), text, actions);
         $("friends-list").append(item);
       }
       $("friends-empty").hidden = state.friends.length > 0;
@@ -2700,7 +2782,9 @@ function renderFriends() {
         item.append(avatarFor(name.textContent), content, actions);
         $("friend-requests").append(item);
       }
-      $("requests-empty").hidden = requests.length > 0;
+      $("friend-requests-group").hidden = requests.length === 0;
+      const incoming = requests.filter(request => !request.outgoing && request.status === "pending" && !request.responsePending).length;
+      updateFriendsBadge([...friendUnread.values()].reduce((sum, count) => sum + count, 0) + incoming);
     }
     const failed = state.statuses.find(item => ["error", "incomplete"].includes(item.state));
     const ready = state.statuses.filter(item => item.state === "ready").length;
@@ -2784,6 +2868,17 @@ $("invite-copy-code").addEventListener("click", async () => {
   const feedback = $("invite-copy-feedback");
   try {
     await navigator.clipboard.writeText($("invite-own-code").textContent);
+    feedback.classList.remove("error");
+    feedback.textContent = "Friend code copied.";
+  } catch (error) {
+    feedback.classList.add("error");
+    feedback.textContent = `Couldn’t copy the code: ${error.message} You can select and copy it instead.`;
+  }
+});
+$("friends-copy-code").addEventListener("click", async () => {
+  const feedback = $("friends-copy-feedback");
+  try {
+    await navigator.clipboard.writeText($("friends-own-code").textContent);
     feedback.classList.remove("error");
     feedback.textContent = "Friend code copied.";
   } catch (error) {
@@ -2959,6 +3054,7 @@ function renderProfile(message = "", isError = false) {
     $("profile-name").textContent = profile.name;
     $("profile-code").textContent = profile.code;
     $("invite-own-code").textContent = profile.code;
+    $("friends-own-code").textContent = profile.code;
     $("menu-player-name").textContent = profile.name;
     $("menu-player-code").textContent = profile.code;
     $("profile-avatar").textContent = $("menu-avatar").textContent = initial(profile.name);
@@ -2967,6 +3063,7 @@ function renderProfile(message = "", isError = false) {
   }
   $("menu-player").hidden = !ready;
   $("invite-share").hidden = !ready;
+  $("friends-code").hidden = !ready;
   if (!message && profile?.status === "pending") {
     message = "Your name is saved here, but it still needs to connect. Choose Finish setting up to retry.";
   } else if (!message && ready && profile.publishedTo.length < PROFILE_RELAYS.length) {

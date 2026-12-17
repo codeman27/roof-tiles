@@ -2,13 +2,17 @@
 
 A calm, mobile-first online word game for friends with classic scoring, offline
 English word checking, touch/mouse tile dragging, and installable PWA support.
+The app uses a single dark, warm "Lamplight" look: a felt card-table board under
+a soft lamp glow, ivory tiles, and amber highlights.
 New games use a 15-by-15 board with
 the classic bonus layout and a 100-tile set. Each player holds up to seven
 tiles; rack letters keep seven fixed slots as you play.
-Each player card quietly shows that player's last completed word or words and
-the points earned for that move, separate from their running total. This
-survives passes, exchanges, and reloads. Older saves start tracking on the next
-word played; a dash means no recorded play yet.
+Your opponent's card sits above the board and yours sits below it, beside your
+letters; the player whose turn it is gets a warm spotlight. Each card shows
+whose turn it is or that player's last completed word and its points, separate
+from their running total. This survives passes, exchanges, and reloads.
+Newly played tiles glint and send up a few embers, scores count up with a
+floating "+points" chip, and Play word shows the move's score once it is valid.
 Tap any played board tile, even while waiting for your turn, to choose an across
 or down word and view its definition offline. If an exact spelling is missing, the app may show related
 forms or suggest possible base forms; some playable words have no definition.
@@ -21,7 +25,7 @@ area. Drag an empty part of the board to reach other squares. Recalling all
 unplayed letters or ending the turn restores the normal board size.
 The undo button beside Recall letters returns the most recently placed
 unplayed tile to its rack slot; press it repeatedly to recall earlier tiles.
-Unplayed board tiles turn green for a valid move with a circular total-score
+Unplayed board tiles glow green for a valid move with a circular total-score
 badge, or clay red with an exclamation badge for an invalid move. The total
 includes crossing words and bonuses. Detailed feedback remains available to
 screen readers and on tile hover; choosing Play word on an invalid move also
@@ -43,7 +47,9 @@ Older games start with three uses per player, except that a Fresh tiles use on
 the current turn is counted; earlier uses were not recorded.
 Roof Tiles is online-only. Game details and instructions are under About.
 On first launch, create an account or restore an existing encrypted backup.
-After setup, Home welcomes you by name. Share your friend code or find a friend by theirs; once a friend
+After setup, Home welcomes you by name. Its Friends card opens the Friends screen, where you can share
+your friend code, find a friend by theirs, answer friend requests and message friends; the card shows a
+count of unread messages and incoming requests. Once a friend
 request is accepted, send a game request from Your games.
 On reopening, a cached local startup summary renders Home immediately on the
 first paint while the account, dictionary, online game history, and relay
