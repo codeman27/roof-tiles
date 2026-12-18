@@ -743,17 +743,16 @@ function render() {
   $("board").inert = drawingTiles();
   $("game-result").hidden = !state?.over || Boolean(onlineGame && onlineGame.status !== "finished");
   $("board-mode").textContent = onlineGame ? "PLAYING WITH FRIENDS" : "ONLINE GAME";
-  $("online-board-status").hidden = !onlineGame;
+  const boardStatusMessage = onlineGame
+    ? (onlineBoardError || onlineGame.issue || (onlineBoardLoading ? "Opening your saved turn…"
+      : onlineBusy.has(`board:${onlineGame.id}`) ? "Saving and sending your turn…"
+        : !onlineReady ? "Checking for updates. You can arrange letters, but sending requires a connection."
+          : onlineBoardNotice || ""))
+    : "";
+  $("online-board-status").textContent = boardStatusMessage;
+  $("online-board-status").hidden = !boardStatusMessage;
   $("online-board-retry").hidden = !onlineGame || !onlineBoardError;
   if ($("reveal-rack")) $("reveal-rack").disabled = Boolean(onlineGame && (onlineBoardLoading || onlineBoardError));
-  if (onlineGame) {
-    $("online-board-status").textContent = onlineBoardError || onlineGame.issue || (onlineBoardLoading ? "Opening your saved turn…"
-      : onlineBusy.has(`board:${onlineGame.id}`)
-      ? "Saving and sending your turn…"
-      : onlineGame.status === "finished" ? "Game complete."
-        : !onlineReady ? "Checking for updates. You can arrange letters, but sending requires a connection."
-          : onlineBoardNotice || (onlineIsTurn() ? "Your turn." : "Waiting for your friend."));
-  }
   if (needsHandoff) $("move-preview").textContent = "";
   if (!state) return;
   const current = state.players[state.currentPlayer];
@@ -773,21 +772,26 @@ function render() {
   const scoredAt = performance.now();
   scoreMemory = { key: scoreKey, scores: state.players.map(player => player.score), gains: scoreGains };
   state.players.forEach((player, index) => {
+    const isCurrent = index === state.currentPlayer && !state.over;
     const card = document.createElement("div");
-    card.className = `player-score ${index === you ? "you" : "opponent"}${index === state.currentPlayer && !state.over ? " current" : ""}`;
-    const label = document.createElement("span");
-    label.className = "player-name";
+    card.className = `player-score ${index === you ? "you" : "opponent"}${isCurrent ? " current" : ""}`;
+    if (isCurrent) card.setAttribute("aria-current", "true");
     const name = document.createElement("span");
+    name.className = "player-name";
     name.textContent = player.name;
-    const status = document.createElement("small");
-    const lastPlay = player.lastPlay ? `Played ${player.lastPlay.words.join(" + ")} · ${player.lastPlay.score}` : "No plays yet";
-    status.textContent = state.over ? (onlineGame && onlineGame.status !== "finished" ? "Unconfirmed score" : "Final score")
-      : index === state.currentPlayer ? (onlineGame && !onlineIsTurn() ? "Their turn" : "Your turn") : lastPlay;
-    if (player.lastPlay) card.title = `Last play: ${player.lastPlay.words.join(" + ")} for ${player.lastPlay.score} points.`;
-    label.append(name, status);
+    const turnNote = state.over ? (onlineGame && onlineGame.status !== "finished" ? "Unconfirmed score" : "Final score")
+      : isCurrent ? (onlineGame && !onlineIsTurn() ? "Their turn" : "Your turn") : "";
+    const lastPlayNote = player.lastPlay ? `Last play: ${player.lastPlay.words.join(" + ")} for ${player.lastPlay.score} points.` : "";
+    card.title = [turnNote, lastPlayNote].filter(Boolean).join(" · ");
     const score = document.createElement("strong");
     score.textContent = player.score;
-    card.append(avatarFor(player.name), label, score);
+    card.append(avatarFor(player.name), name, score);
+    if (turnNote) {
+      const srTurn = document.createElement("span");
+      srTurn.className = "sr-only";
+      srTurn.textContent = ` (${turnNote})`;
+      card.append(srTurn);
+    }
     const before = previousScores?.scores[index];
     if (before !== undefined && player.score > before) scoreGains[index] = { from: before, to: player.score, start: scoredAt };
     const gain = scoreGains[index];
@@ -972,6 +976,7 @@ function renderRack() {
     rack.append(button);
   }
   renderBagCount();
+  $("rack-section").classList.toggle("exchanging", exchanging);
   $("rack-heading").textContent = exchanging ? "Choose letters to exchange" : `${state.players[playerIndex].name}’s letters`;
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
   $("board-clear").disabled = drawing || !canEdit || (!exchanging && !placements.length);
@@ -1007,7 +1012,15 @@ function drawingTiles() {
 function renderBagCount() {
   const count = state.bag.length + (state.over ? 0 : pendingDraws[0] + pendingDraws[1]);
   const text = `${count} ${count === 1 ? "tile" : "tiles"} left`;
-  $("tiles-remaining").textContent = text;
+  const remaining = $("tiles-remaining");
+  remaining.replaceChildren();
+  const num = document.createElement("strong");
+  num.textContent = count;
+  const unit = document.createElement("small");
+  unit.textContent = "left";
+  remaining.append(num, unit);
+  remaining.setAttribute("aria-label", `${text} in the bag`);
+  remaining.title = `${text} in the bag`;
   $("bag-count").textContent = `${text} in the bag`;
 }
 

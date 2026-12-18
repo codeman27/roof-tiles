@@ -82,7 +82,10 @@
       <div id="game-content" hidden>
       <div class="game-layout">
         <div class="game-surface">
-          <div class="player-scores" id="player-scores"></div>
+          <div class="score-banner">
+            <div class="player-scores" id="player-scores"></div>
+            <span id="tiles-remaining" class="bag-pill" role="status" aria-live="polite" aria-atomic="true"></span>
+          </div>
           <div class="action-shortcuts" id="game-turn-actions" role="group" aria-label="Turn actions" hidden>
             <button type="button" class="action-shortcut" id="pass-turn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 7l5 5-5 5M20 5v14"/></svg><span>Pass turn</span></button>
             <button type="button" class="action-shortcut" id="swap-tiles" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg><span>Exchange</span></button>
@@ -90,7 +93,7 @@
             <span class="sr-only" id="fresh-tiles-help"></span>
           </div>
           <div class="board-wrap"><div class="board-viewport" tabindex="0" role="region" aria-label="Game board" aria-describedby="board-instructions"><div id="board" class="board" role="group" aria-label="15 by 15 word game board"></div></div></div>
-          <section class="rack-section" id="rack-section" aria-labelledby="rack-heading"><div class="rack-heading"><h2 id="rack-heading">Your letters</h2><span id="tiles-remaining" role="status" aria-live="polite" aria-atomic="true"></span></div><div class="rack-shelf" id="rack-shelf"><div id="rack" class="rack" role="group" aria-label="Your letter rack" aria-describedby="board-instructions"></div></div><p id="board-status-text" class="selection-status" role="status"></p><p id="move-preview" class="move-preview" role="status"></p><div class="turn-actions"><button type="button" class="btn btn-secondary" id="board-clear">Recall letters</button><button type="button" class="btn btn-primary" id="play-word">Play word</button><button type="button" class="btn btn-secondary undo-letter" id="undo-letter" aria-label="Undo last letter" title="Undo last letter" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 5 5"/></svg></button></div></section>
+          <section class="rack-section" id="rack-section" aria-labelledby="rack-heading"><h2 id="rack-heading" class="rack-heading-label">Your letters</h2><div class="rack-shelf" id="rack-shelf"><div id="rack" class="rack" role="group" aria-label="Your letter rack" aria-describedby="board-instructions"></div></div><p id="board-status-text" class="selection-status" role="status"></p><p id="move-preview" class="move-preview" role="status"></p><div class="turn-actions"><button type="button" class="btn btn-secondary" id="board-clear">Recall letters</button><button type="button" class="btn btn-primary" id="play-word">Play word</button><button type="button" class="btn btn-secondary undo-letter" id="undo-letter" aria-label="Undo last letter" title="Undo last letter" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h10a5 5 0 0 1 5 5"/></svg></button></div></section>
         </div>
       </div>
       </div>
@@ -180,7 +183,7 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.21</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.22</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>
