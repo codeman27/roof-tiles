@@ -887,7 +887,7 @@ function renderBoard({ deferZoom = false } = {}) {
     } else {
       cell.classList.remove("tile-landing", "tile-drop-target");
     }
-    if (cell.tabIndex !== expectedTabIndex) cell.tabIndex = expectedTabIndex;
+    if (!reuse || cell.tabIndex !== expectedTabIndex) cell.tabIndex = expectedTabIndex;
     if (fragment) fragment.append(cell);
   }
   if (fragment) board.replaceChildren(fragment);
@@ -1382,7 +1382,8 @@ $("board").addEventListener("click", event => {
   if (!cell) return;
   const index = Number(cell.dataset.index);
   focusedCell = index;
-  $("board").querySelector('[tabindex="0"]').tabIndex = -1;
+  const previous = $("board").querySelector('[tabindex="0"]');
+  if (previous) previous.tabIndex = -1;
   cell.tabIndex = 0;
   if (state.board[index]) {
     showWordOptions(index);

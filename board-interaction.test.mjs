@@ -9,10 +9,10 @@ const end = source.indexOf("\n});", start);
 assert.ok(start >= 0 && end > start, "board click handler must be present");
 const handlerSource = source.slice(start, end + "\n});".length);
 
-function clickBoard({ played = false, locked = false, over = false, canEdit = true, draft = false }) {
+function clickBoard({ played = false, locked = false, over = false, canEdit = true, draft = false, hasTabZero = true }) {
   const calls = [];
   const cell = { dataset: { index: "1" }, tabIndex: -1 };
-  const previous = { tabIndex: 0 };
+  const previous = hasTabZero ? { tabIndex: 0 } : null;
   const board = {
     addEventListener(type, handler) { this.handler = handler; },
     querySelector(selector) { return selector === '[tabindex="0"]' ? previous : cell; }
@@ -37,9 +37,68 @@ function clickBoard({ played = false, locked = false, over = false, canEdit = tr
   return calls;
 }
 
-test("played tiles open word lookup while locked or after the game", () => {
+test("played tiles open word lookup for active, inactive, locked, and finished games", () => {
+  assert.deepEqual(clickBoard({ played: true, locked: false, canEdit: true }), [["lookup", 1]]);
+  assert.deepEqual(clickBoard({ played: true, locked: false, canEdit: false }), [["lookup", 1]]);
   assert.deepEqual(clickBoard({ played: true, locked: true, canEdit: false }), [["lookup", 1]]);
   assert.deepEqual(clickBoard({ played: true, locked: true, over: true }), [["lookup", 1]]);
+  assert.deepEqual(clickBoard({ played: true, hasTabZero: false }), [["lookup", 1]]);
+});
+
+const renderBoardStart = source.indexOf("function renderBoard(");
+const renderBoardEnd = source.indexOf("\n// Animate from the previous", renderBoardStart);
+assert.ok(renderBoardStart >= 0 && renderBoardEnd > renderBoardStart, "renderBoard helper must be present");
+const renderBoardSource = source.slice(renderBoardStart, renderBoardEnd);
+
+test("renderBoard explicitly sets tabindex=0 on the focused newly created button cell", () => {
+  const created = [];
+  const makeButton = () => {
+    const attrs = new Map();
+    let tabIndex = 0; // HTMLButtonElement defaults to tabIndex 0 without a tabindex attribute
+    const btn = {
+      dataset: {},
+      className: "",
+      classList: { remove() {} },
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      removeAttribute(name) { attrs.delete(name); },
+      getAttribute(name) { return attrs.get(name) ?? null; },
+      append() {},
+      get tabIndex() { return tabIndex; },
+      set tabIndex(value) { tabIndex = value; attrs.set("tabindex", String(value)); }
+    };
+    created.push(btn);
+    return btn;
+  };
+  const board = {
+    dataset: {},
+    style: { setProperty() {} },
+    setAttribute() {},
+    children: [],
+    replaceChildren(frag) { this.children = frag.items; },
+    getBoundingClientRect() { return { width: 0 }; }
+  };
+  const context = {
+    $: id => id === "board" ? board : null,
+    document: {
+      createElement: tag => tag === "button" ? makeButton() : { textContent: "" },
+      createDocumentFragment: () => ({ items: [], append(item) { this.items.push(item); } })
+    },
+    clearTileFlights: () => {},
+    cancelTileDrag: () => {},
+    getBoardSize: () => 2,
+    getPremiums: () => Array.from({ length: 4 }, () => ({ word: 1, letter: 1, label: "" })),
+    boardMotionKey: () => "g1",
+    state: { board: [null, { letter: "A", blank: false }, null, null], players: [{ rack: [] }], currentPlayer: 0 },
+    focusedCell: 1,
+    placements: [],
+    POINTS: { A: 1 },
+    animatePlayedTiles: () => {},
+    animateZoom: () => {},
+    boardViewport: { classList: { contains: () => false, toggle: () => {} } }
+  };
+  vm.runInNewContext(`${renderBoardSource}\nrenderBoard()`, context);
+  assert.equal(created[1].getAttribute("tabindex"), "0");
+  assert.equal(created[0].getAttribute("tabindex"), "-1");
 });
 
 test("locked and opponent-turn boards cannot place or recall letters", () => {
