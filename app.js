@@ -8,7 +8,7 @@ import { DICTIONARY_HASH, hashDictionary } from "./game-history.mjs";
 import { messageSent, readOutbox } from "./outbox.mjs";
 import { readMessages } from "./inbox.mjs";
 import { openMessage, privateKeyBytes } from "./messaging.mjs";
-import { countUnread, deriveChats, markThreadSeen, readChatSeen, threadKey } from "./chat.mjs";
+import { countUnread, deriveChats, markThreadSeen, normalizeChatText, readChatSeen, threadKey } from "./chat.mjs";
 import { statsForGames, summarizeGame } from "./stats.mjs";
 import { readSummaries, saveSummaries } from "./stats-store.mjs";
 import { decryptBackup, encryptBackup, snapshotAccountSafely } from "./backup.mjs";
@@ -28,9 +28,15 @@ function isTextInput(element) {
 let lastViewportHeight = 0;
 let lastViewportOffsetTop = -1;
 let viewportScrollFrame = 0;
+let chatStickToBottom = true;
+let chatScrollFrame = 0;
 function keepFocusedInputVisible() {
   const active = document.activeElement;
   if (!isTextInput(active)) return;
+  if (active.closest("#chat-dialog")) {
+    if (chatStickToBottom) scrollChatToBottom();
+    return;
+  }
   cancelAnimationFrame(viewportScrollFrame);
   viewportScrollFrame = requestAnimationFrame(() => {
     viewportScrollFrame = 0;
@@ -56,7 +62,8 @@ function resizeApp() {
   const offsetTop = Math.max(0, Math.round(viewport?.offsetTop ?? 0));
   const active = document.activeElement;
   const keyboardOpen = isTextInput(active) && Boolean(viewport && window.innerHeight - height > 100);
-  if (height !== lastViewportHeight) {
+  const heightChanged = height !== lastViewportHeight;
+  if (heightChanged) {
     lastViewportHeight = height;
     document.documentElement.style.setProperty("--app-height", `${height}px`);
     if (isTextInput(active)) keepFocusedInputVisible();
@@ -66,6 +73,9 @@ function resizeApp() {
     document.documentElement.style.setProperty("--app-offset-top", `${offsetTop}px`);
   }
   document.body.classList.toggle("keyboard-open", keyboardOpen);
+  if (heightChanged && $("chat-dialog")?.open && chatStickToBottom) {
+    scrollChatToBottom();
+  }
 }
 resizeApp();
 window.addEventListener("resize", resizeApp);
@@ -148,8 +158,11 @@ let boardArrivals = null;
 let scoreMemory = null;
 let moveBadgeKey = "";
 let activeChat = null;
-let chatSending = false;
 let chatNotice = "";
+let renderedChatKey = null;
+const renderedChatRows = new Map();
+const renderedChatDividers = new Map();
+let chatUnreadBelow = 0;
 let latestOnlineGames = [];
 let notificationError = "";
 let notificationBusy = false;
@@ -2629,14 +2642,26 @@ function createChatButton({ scope, peer, name, gameId = null, gameLabel = "", un
 }
 
 function formatChatTime(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function chatDayKey(ms) {
+  const date = new Date(ms);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function formatChatDay(ms) {
   const date = new Date(ms);
   const now = new Date();
-  const sameDay = date.getFullYear() === now.getFullYear()
-    && date.getMonth() === now.getMonth()
-    && date.getDate() === now.getDate();
-  return sameDay
-    ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleDateString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const target = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.round((today - target) / 86400000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString([], sameYear
+    ? { weekday: "short", month: "short", day: "numeric" }
+    : { month: "short", day: "numeric", year: "numeric" });
 }
 
 function boardChatContext() {
@@ -2680,6 +2705,111 @@ function resizeChatInput() {
   input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
 }
 
+function updateChatSendState() {
+  $("chat-send").disabled = !$("chat-input").value.trim();
+}
+
+function renderChatFeedback() {
+  const feedback = $("chat-feedback");
+  feedback.textContent = chatNotice;
+  feedback.hidden = !chatNotice;
+}
+
+function updateChatJumpButton() {
+  const list = $("chat-messages");
+  const jump = $("chat-jump");
+  const label = $("chat-jump-label");
+  if (!list || !jump) return;
+  const distanceFromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
+  const show = chatUnreadBelow > 0 || distanceFromBottom > 180;
+  jump.hidden = !show;
+  jump.classList.toggle("has-unread", chatUnreadBelow > 0);
+  if (chatUnreadBelow > 0) {
+    label.textContent = chatUnreadBelow === 1 ? "New message" : `${chatUnreadBelow} new`;
+    label.hidden = false;
+    jump.setAttribute("aria-label", `Scroll to ${chatUnreadBelow} new messages`);
+  } else {
+    label.textContent = "";
+    label.hidden = true;
+    jump.setAttribute("aria-label", "Scroll to latest messages");
+  }
+}
+
+function scrollChatToBottom({ smooth = false } = {}) {
+  const list = $("chat-messages");
+  if (!list) return;
+  cancelAnimationFrame(chatScrollFrame);
+  if (smooth && motionAllowed()) {
+    list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+    return;
+  }
+  list.scrollTop = list.scrollHeight;
+  chatScrollFrame = requestAnimationFrame(() => {
+    chatScrollFrame = 0;
+    if (chatStickToBottom) list.scrollTop = list.scrollHeight;
+  });
+}
+
+function chatMessageStatus(message) {
+  if (!message.outgoing) return "in";
+  if (friendService?.retrying.has(message.id)) return "sending";
+  if (message.delivery === "not-sent") return "not-sent";
+  return "sent";
+}
+
+function populateChatMeta(meta, message, status) {
+  meta.replaceChildren();
+  const time = document.createElement("span");
+  time.textContent = formatChatTime(message.sentAt);
+  meta.append(time);
+  if (status === "sending") {
+    const label = document.createElement("span");
+    label.className = "chat-meta-status";
+    label.textContent = "Sending…";
+    meta.append(label);
+  } else if (status === "not-sent") {
+    const label = document.createElement("span");
+    label.className = "chat-meta-status not-sent";
+    label.textContent = "Not sent";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "chat-retry";
+    retry.textContent = "Retry";
+    retry.addEventListener("click", async () => {
+      retry.disabled = true;
+      chatNotice = "";
+      renderChatFeedback();
+      try {
+        const result = await friendService.retry(message.id);
+        if (!messageSent(result.item)) chatNotice = "Still not sent. Check your connection and retry.";
+      } catch (error) {
+        chatNotice = error.message;
+      }
+      renderChatDialog();
+    });
+    meta.append(label, retry);
+  }
+}
+
+function createChatRow(message, status, { animate = false } = {}) {
+  const row = document.createElement("div");
+  row.className = `chat-row ${message.outgoing ? "outgoing" : "incoming"}`;
+  row.dataset.messageId = message.id;
+  if (animate) {
+    row.classList.add("is-new");
+    row.addEventListener("animationend", () => row.classList.remove("is-new"), { once: true });
+  }
+  const bubble = document.createElement("div");
+  bubble.className = "chat-bubble";
+  bubble.textContent = message.text;
+  const meta = document.createElement("div");
+  meta.className = "chat-meta";
+  populateChatMeta(meta, message, status);
+  row.classList.toggle("has-status", status === "sending" || status === "not-sent");
+  row.append(bubble, meta);
+  return { row, meta, status, message };
+}
+
 function openChat(target) {
   if (!friendService || !target?.peer) return;
   activeChat = {
@@ -2690,6 +2820,8 @@ function openChat(target) {
     gameLabel: target.gameLabel || ""
   };
   chatNotice = "";
+  chatStickToBottom = true;
+  chatUnreadBelow = 0;
   $("chat-avatar").textContent = initial(activeChat.name);
   $("chat-heading").textContent = activeChat.name;
   const scope = $("chat-scope");
@@ -2697,91 +2829,151 @@ function openChat(target) {
   scope.classList.toggle("is-game", activeChat.scope === "game");
   $("chat-input").value = "";
   resizeChatInput();
+  updateChatSendState();
   const dialog = $("chat-dialog");
   if (!dialog.open) dialog.showModal();
   renderChatDialog({ scrollToEnd: true });
-  $("chat-input").focus();
 }
 
 function renderChatDialog({ scrollToEnd = false } = {}) {
   const dialog = $("chat-dialog");
   if (!dialog.open || !activeChat || !friendService) return;
   const list = $("chat-messages");
-  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 64;
+  const key = threadKey(activeChat);
+  const initialLoad = renderedChatKey !== key;
   const { chats } = currentChats();
   const messages = activeChat.scope === "game"
     ? (chats.games.get(activeChat.gameId) ?? [])
     : (chats.friends.get(activeChat.peer) ?? []);
 
   const incomingIds = messages.filter(message => !message.outgoing).map(message => message.id);
-  if (incomingIds.length && markThreadSeen(friendService.owner, threadKey(activeChat), incomingIds, friendService.storage)) {
+  if (incomingIds.length && markThreadSeen(friendService.owner, key, incomingIds, friendService.storage)) {
     queueMicrotask(() => {
       renderFriends();
       updateBoardChatButton();
     });
   }
 
-  list.replaceChildren();
+  if (initialLoad) {
+    renderedChatKey = key;
+    renderedChatRows.clear();
+    renderedChatDividers.clear();
+    chatStickToBottom = true;
+    chatUnreadBelow = 0;
+    list.replaceChildren();
+  }
+
+  let newIncomingCount = 0;
+  let hasNewOutgoing = false;
+
   if (!messages.length) {
-    const empty = document.createElement("p");
-    empty.className = "chat-empty";
-    empty.textContent = activeChat.scope === "game"
+    renderedChatRows.clear();
+    renderedChatDividers.clear();
+    const existingEmpty = list.firstElementChild?.classList.contains("chat-empty") ? list.firstElementChild : null;
+    const emptyText = activeChat.scope === "game"
       ? `No messages in this game yet. Say hello to ${activeChat.name}!`
       : `No direct messages with ${activeChat.name} yet. Say hello!`;
-    list.append(empty);
+    if (existingEmpty) {
+      if (existingEmpty.textContent !== emptyText) existingEmpty.textContent = emptyText;
+      while (existingEmpty.nextElementSibling) existingEmpty.nextElementSibling.remove();
+    } else {
+      const empty = document.createElement("p");
+      empty.className = "chat-empty";
+      empty.textContent = emptyText;
+      list.replaceChildren(empty);
+    }
   } else {
-    for (const message of messages) {
-      const row = document.createElement("div");
-      row.className = `chat-row ${message.outgoing ? "outgoing" : "incoming"}`;
-      const bubble = document.createElement("div");
-      bubble.className = "chat-bubble";
-      bubble.textContent = message.text;
-      const meta = document.createElement("div");
-      meta.className = "chat-meta";
-      const time = document.createElement("span");
-      time.textContent = formatChatTime(message.sentAt);
-      meta.append(time);
-      if (message.outgoing) {
-        if (friendService.retrying.has(message.id)) {
-          const status = document.createElement("span");
-          status.className = "chat-meta-status";
-          status.textContent = "Sending…";
-          meta.append(status);
-        } else if (message.delivery === "not-sent") {
-          const status = document.createElement("span");
-          status.className = "chat-meta-status not-sent";
-          status.textContent = "Not sent";
-          const retry = document.createElement("button");
-          retry.type = "button";
-          retry.className = "chat-retry";
-          retry.textContent = "Retry";
-          retry.addEventListener("click", async () => {
-            retry.disabled = true;
-            chatNotice = "";
-            try {
-              const result = await friendService.retry(message.id);
-              if (!messageSent(result.item)) chatNotice = "Still not sent. Check your connection and retry.";
-            } catch (error) {
-              chatNotice = error.message;
-            }
-            renderChatDialog();
-          });
-          meta.append(status, retry);
+    const activeIds = new Set();
+    const activeDays = new Set();
+    const desiredNodes = [];
+    let lastDay = null;
+    const GROUP_WINDOW_MS = 5 * 60 * 1000;
+
+    for (let i = 0; i < messages.length; i++) {
+      const message = messages[i];
+      const prev = i > 0 ? messages[i - 1] : null;
+      const next = i + 1 < messages.length ? messages[i + 1] : null;
+      const day = chatDayKey(message.sentAt);
+      activeIds.add(message.id);
+      activeDays.add(day);
+
+      if (day !== lastDay) {
+        lastDay = day;
+        let divider = renderedChatDividers.get(day);
+        if (!divider) {
+          divider = document.createElement("div");
+          divider.className = "chat-day-divider";
+          divider.dataset.dayKey = day;
+          renderedChatDividers.set(day, divider);
         }
+        const dayText = formatChatDay(message.sentAt);
+        if (divider.textContent !== dayText) divider.textContent = dayText;
+        desiredNodes.push(divider);
       }
-      row.append(bubble, meta);
-      list.append(row);
+
+      const status = chatMessageStatus(message);
+      let entry = renderedChatRows.get(message.id);
+      if (!entry) {
+        entry = createChatRow(message, status, { animate: !initialLoad });
+        renderedChatRows.set(message.id, entry);
+        if (!initialLoad) {
+          if (message.outgoing) hasNewOutgoing = true;
+          else newIncomingCount++;
+        }
+      } else if (entry.status !== status) {
+        entry.status = status;
+        entry.message = message;
+        populateChatMeta(entry.meta, message, status);
+        entry.row.classList.toggle("has-status", status === "sending" || status === "not-sent");
+      }
+
+      const groupedPrev = Boolean(prev
+        && prev.outgoing === message.outgoing
+        && chatDayKey(prev.sentAt) === day
+        && message.sentAt - prev.sentAt <= GROUP_WINDOW_MS);
+      const groupedNext = Boolean(next
+        && next.outgoing === message.outgoing
+        && chatDayKey(next.sentAt) === day
+        && next.sentAt - message.sentAt <= GROUP_WINDOW_MS);
+      entry.row.classList.toggle("grouped-prev", groupedPrev);
+      entry.row.classList.toggle("grouped-next", groupedNext);
+
+      desiredNodes.push(entry.row);
+    }
+
+    for (const id of [...renderedChatRows.keys()]) {
+      if (!activeIds.has(id)) renderedChatRows.delete(id);
+    }
+    for (const day of [...renderedChatDividers.keys()]) {
+      if (!activeDays.has(day)) renderedChatDividers.delete(day);
+    }
+
+    let cursor = list.firstElementChild;
+    for (const node of desiredNodes) {
+      if (node === cursor) {
+        cursor = cursor.nextElementSibling;
+      } else {
+        list.insertBefore(node, cursor);
+      }
+    }
+    while (cursor) {
+      const nextNode = cursor.nextElementSibling;
+      cursor.remove();
+      cursor = nextNode;
     }
   }
 
-  const feedback = $("chat-feedback");
-  feedback.textContent = chatNotice;
-  feedback.hidden = !chatNotice;
-  $("chat-send").disabled = chatSending;
+  renderChatFeedback();
+  updateChatSendState();
 
-  if (scrollToEnd || nearBottom) {
-    list.scrollTop = list.scrollHeight;
+  if (initialLoad || scrollToEnd || hasNewOutgoing || (newIncomingCount > 0 && chatStickToBottom)) {
+    chatStickToBottom = true;
+    chatUnreadBelow = 0;
+    scrollChatToBottom();
+  } else if (newIncomingCount > 0) {
+    chatUnreadBelow += newIncomingCount;
   }
+  updateChatJumpButton();
 }
 
 $("board-chat").addEventListener("click", () => {
@@ -2789,45 +2981,106 @@ $("board-chat").addEventListener("click", () => {
   if (context) openChat(context);
 });
 $("chat-dialog").addEventListener("close", () => {
+  cancelAnimationFrame(chatScrollFrame);
+  chatScrollFrame = 0;
   activeChat = null;
   chatNotice = "";
+  renderedChatKey = null;
+  renderedChatRows.clear();
+  renderedChatDividers.clear();
+  chatStickToBottom = true;
+  chatUnreadBelow = 0;
+  $("chat-messages").replaceChildren();
+  $("chat-jump").hidden = true;
 });
-$("chat-input").addEventListener("input", resizeChatInput);
+$("chat-messages").addEventListener("scroll", () => {
+  const list = $("chat-messages");
+  const distanceFromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
+  chatStickToBottom = distanceFromBottom < 48;
+  if (chatStickToBottom) chatUnreadBelow = 0;
+  updateChatJumpButton();
+}, { passive: true });
+let chatListTapY = null;
+$("chat-messages").addEventListener("pointerdown", event => {
+  chatListTapY = event.clientY;
+});
+$("chat-messages").addEventListener("click", event => {
+  const moved = chatListTapY !== null && Math.abs(event.clientY - chatListTapY) > 8;
+  chatListTapY = null;
+  if (moved || event.target.closest("button, a")) return;
+  if (window.getSelection?.()?.toString()) return;
+  if (document.activeElement === $("chat-input")) $("chat-input").blur();
+});
+$("chat-jump").addEventListener("click", () => {
+  chatStickToBottom = true;
+  chatUnreadBelow = 0;
+  scrollChatToBottom({ smooth: true });
+  updateChatJumpButton();
+});
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver(() => {
+    if ($("chat-dialog").open && chatStickToBottom) {
+      scrollChatToBottom();
+    }
+  }).observe($("chat-messages"));
+}
+function keepChatInputFocused(event) {
+  if (document.activeElement === $("chat-input")) event.preventDefault();
+}
+$("chat-send").addEventListener("pointerdown", keepChatInputFocused);
+$("chat-send").addEventListener("mousedown", keepChatInputFocused);
+$("chat-input").addEventListener("input", () => {
+  resizeChatInput();
+  updateChatSendState();
+});
 $("chat-input").addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     $("chat-form").requestSubmit();
   }
 });
-$("chat-form").addEventListener("submit", async event => {
+$("chat-form").addEventListener("submit", event => {
   event.preventDefault();
-  if (!activeChat || !friendService || chatSending) return;
+  if (!activeChat || !friendService) return;
   const input = $("chat-input");
-  const text = input.value;
-  if (!text.trim()) {
-    input.focus();
-    return;
-  }
-  chatSending = true;
-  chatNotice = "";
-  renderChatDialog();
+  const raw = input.value;
+  if (!raw.trim()) return;
+  let text;
   try {
-    const target = activeChat;
-    const result = target.scope === "game"
-      ? await gameService.sendGameChat(target.gameId, text)
-      : await friendService.sendChat(target.peer, text);
-    input.value = "";
-    resizeChatInput();
-    if (!messageSent(result.item)) {
-      chatNotice = "Saved on this device, but not sent yet. Reconnect or tap Retry.";
-    }
+    text = normalizeChatText(raw);
   } catch (error) {
     chatNotice = error.message;
-  } finally {
-    chatSending = false;
-    renderChatDialog({ scrollToEnd: true });
-    if ($("chat-dialog").open) input.focus();
+    renderChatFeedback();
+    return;
   }
+  const target = activeChat;
+  const targetKey = threadKey(target);
+  input.value = "";
+  resizeChatInput();
+  updateChatSendState();
+  chatNotice = "";
+  chatStickToBottom = true;
+  renderChatFeedback();
+
+  const sending = target.scope === "game"
+    ? gameService.sendGameChat(target.gameId, text)
+    : friendService.sendChat(target.peer, text);
+  sending.then(result => {
+    if (!messageSent(result.item) && activeChat && threadKey(activeChat) === targetKey) {
+      chatNotice = "Saved on this device, but not sent yet. Reconnect or tap Retry.";
+      renderChatFeedback();
+    }
+  }).catch(error => {
+    if (activeChat && threadKey(activeChat) === targetKey) {
+      if (!input.value) {
+        input.value = text;
+        resizeChatInput();
+        updateChatSendState();
+      }
+      chatNotice = error.message;
+      renderChatFeedback();
+    }
+  });
 });
 
 function updateFriendsBadge(count) {

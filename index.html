@@ -183,7 +183,7 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.25</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.26</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>
@@ -306,7 +306,13 @@
       </div>
       <button type="button" class="icon-btn icon-btn-quiet" data-close="chat-dialog" aria-label="Close messages" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
     </div>
-    <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
+    <div class="chat-body">
+      <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
+      <button type="button" id="chat-jump" class="chat-jump-btn" aria-label="Scroll to latest messages" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+        <span id="chat-jump-label" hidden></span>
+      </button>
+    </div>
     <p id="chat-feedback" class="feedback chat-feedback" role="status" hidden></p>
     <form id="chat-form" class="chat-composer" novalidate>
       <label class="sr-only" for="chat-input">Message</label>
