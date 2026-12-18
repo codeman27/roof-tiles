@@ -172,8 +172,8 @@ function clearTileFlights() {
 function settleTile(target, delay = 0) {
   if (!target || !motionAllowed()) return;
   target.animate([
-    { scale: "1.08", filter: "drop-shadow(0 8px 10px rgb(48 38 20 / .25))" },
-    { scale: "1", filter: "drop-shadow(0 0 0 rgb(48 38 20 / 0))" }
+    { scale: "1.08" },
+    { scale: "1" }
   ], { duration: 180, delay, easing: MOTION_EASE, fill: "backwards" });
 }
 
@@ -205,17 +205,13 @@ function flyTile(target, from, { delay = 0 } = {}) {
   });
   document.body.append(flyer);
   target.classList.add("tile-landing");
+  const dx = from.rect.left - to.left;
+  const dy = from.rect.top - to.top;
+  const sx = from.rect.width / to.width;
+  const sy = from.rect.height / to.height;
   const animation = flyer.animate([
-    {
-      left: `${from.rect.left}px`, top: `${from.rect.top}px`, width: `${from.rect.width}px`, height: `${from.rect.height}px`,
-      fontSize: from.fontSize, borderRadius: from.borderRadius, scale: "1.04",
-      filter: "drop-shadow(0 12px 14px rgb(48 38 20 / .28))"
-    },
-    {
-      left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px`,
-      fontSize: targetStyle.fontSize, borderRadius: targetStyle.borderRadius, scale: "1",
-      filter: "drop-shadow(0 0 0 rgb(48 38 20 / 0))"
-    }
+    { transformOrigin: "0 0", transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})` },
+    { transformOrigin: "0 0", transform: "translate3d(0, 0, 0) scale(1, 1)" }
   ], { duration: TILE_MOTION_MS, delay, easing: MOTION_EASE, fill: "backwards" });
   tileFlights.add(animation);
   const finish = () => {
@@ -265,8 +261,8 @@ function animatePlayedTiles(board) {
     const cell = board.children[index];
     if (!cell || !state.board[index]) return;
     const animation = cell.animate([
-      { opacity: 0, scale: "1.16", filter: "drop-shadow(0 10px 12px rgb(48 38 20 / .25))" },
-      { opacity: 1, scale: "1", filter: "drop-shadow(0 0 0 rgb(48 38 20 / 0))" }
+      { opacity: 0, scale: "1.16" },
+      { opacity: 1, scale: "1" }
     ], { duration: PLAYED_TILE_MS, delay: order * 55, easing: MOTION_EASE, fill: "backwards" });
     animation.currentTime = elapsed;
     // Re-renders rebuild the cells, so resume the glint where it left off.
@@ -826,42 +822,71 @@ function renderBoard({ deferZoom = false } = {}) {
   clearTileFlights();
   cancelTileDrag();
   const board = $("board");
-  board.replaceChildren();
   const size = getBoardSize(state);
   const premiums = getPremiums(state);
+  const motionKey = boardMotionKey();
+  const switchedGame = board.dataset.motionKey !== motionKey;
+  board.dataset.motionKey = motionKey;
   board.style.setProperty("--board-size", size);
   board.setAttribute("aria-label", `${size} by ${size} word game board`);
   if (focusedCell >= state.board.length) focusedCell = Math.floor(state.board.length / 2);
+  const draftByIndex = new Map(placements.map(tile => [tile.index, tile]));
+  const reuse = board.children.length === state.board.length;
+  const fragment = reuse ? null : document.createDocumentFragment();
+  const centerIndex = Math.floor(state.board.length / 2);
   for (let index = 0; index < state.board.length; index++) {
-    const draft = placements.find(tile => tile.index === index);
+    const draft = draftByIndex.get(index);
     const tile = draft ? { letter: draft.letter, blank: state.players[state.currentPlayer].rack[draft.rackIndex] === "?" } : state.board[index];
     const premium = premiums[index];
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "board-cell";
-    cell.dataset.index = index;
-    cell.tabIndex = index === focusedCell ? 0 : -1;
+    const cell = reuse ? board.children[index] : document.createElement("button");
+    const expectedTabIndex = index === focusedCell ? 0 : -1;
+    let className = "board-cell";
+    let label = "";
+    let pointsText = "";
+    let ariaLabel = "";
     const coordinate = `Row ${Math.floor(index / size) + 1}, column ${index % size + 1}`;
     if (tile) {
-      cell.classList.add("letter");
-      if (draft) cell.classList.add("draft");
-      if (tile.blank) cell.classList.add("blank-tile");
-      cell.textContent = tile.letter;
-      const points = document.createElement("small");
-      points.textContent = tile.blank ? 0 : POINTS[tile.letter];
-      cell.append(points);
-      cell.setAttribute("aria-label", `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : ", played; tap to look up words"}`);
+      className += " letter";
+      if (draft) className += " draft";
+      if (tile.blank) className += " blank-tile";
+      label = tile.letter;
+      pointsText = String(tile.blank ? 0 : POINTS[tile.letter]);
+      ariaLabel = `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : ", played; tap to look up words"}`;
     } else {
-      if (premium.word > 1) cell.classList.add("word-bonus");
-      if (premium.letter > 1) cell.classList.add("letter-bonus");
-      if (premium.word > 2 || premium.letter > 2) cell.classList.add("triple");
-      const center = index === Math.floor(state.board.length / 2);
-      if (center) cell.classList.add("center");
-      cell.textContent = center ? "★" : premium.label;
-      cell.setAttribute("aria-label", `${coordinate}: ${center ? "center star, " : ""}${premium.label || "empty"}`);
+      if (premium.word > 1) className += " word-bonus";
+      if (premium.letter > 1) className += " letter-bonus";
+      if (premium.word > 2 || premium.letter > 2) className += " triple";
+      const center = index === centerIndex;
+      if (center) className += " center";
+      label = center ? "★" : premium.label;
+      ariaLabel = `${coordinate}: ${center ? "center star, " : ""}${premium.label || "empty"}`;
     }
-    board.append(cell);
+    const renderKey = `${className}|${label}|${pointsText}|${ariaLabel}`;
+    if (!reuse) {
+      cell.type = "button";
+      cell.dataset.index = index;
+    }
+    if (!reuse || switchedGame || cell._renderKey !== renderKey) {
+      cell._renderKey = renderKey;
+      cell.className = className;
+      cell.removeAttribute("title");
+      cell.removeAttribute("aria-describedby");
+      if (tile) {
+        cell.textContent = label;
+        const points = document.createElement("small");
+        points.textContent = pointsText;
+        cell.append(points);
+      } else {
+        cell.textContent = label;
+      }
+      cell.setAttribute("aria-label", ariaLabel);
+    } else {
+      cell.classList.remove("tile-landing", "tile-drop-target");
+    }
+    if (cell.tabIndex !== expectedTabIndex) cell.tabIndex = expectedTabIndex;
+    if (fragment) fragment.append(cell);
   }
+  if (fragment) board.replaceChildren(fragment);
   animatePlayedTiles(board);
   const viewport = boardViewport;
   const wasZoomed = viewport.classList.contains("zoomed");
@@ -1066,11 +1091,12 @@ function announce(message, visible = false) {
 function cancelTileDrag() {
   const drag = tileDrag;
   tileDrag = null;
+  document.body.classList.remove("tile-dragging");
   if (!drag) return;
   if (drag.active) suppressTileClick = true;
   drag.ghost?.remove();
   drag.source.classList.remove("drag-origin");
-  document.querySelectorAll(".tile-drop-target").forEach(target => target.classList.remove("tile-drop-target"));
+  drag.highlighted?.classList.remove("tile-drop-target");
   if (drag.source.hasPointerCapture(drag.pointerId)) drag.source.releasePointerCapture(drag.pointerId);
 }
 
@@ -1082,33 +1108,52 @@ function cancelBoardPan() {
   if (pan && viewport.hasPointerCapture(pan.pointerId)) viewport.releasePointerCapture(pan.pointerId);
 }
 
-function positionTileDrag(event, drag) {
+function measureDragGeometry() {
+  const board = $("board");
+  const size = getBoardSize(state);
+  const first = board.firstElementChild?.getBoundingClientRect() ?? null;
+  const last = board.lastElementChild?.getBoundingClientRect() ?? null;
+  const viewport = boardViewport.getBoundingClientRect();
+  const shelf = $("rack-shelf").getBoundingClientRect();
+  const stepX = first && last && size > 1 ? (last.left - first.left) / (size - 1) : 0;
+  const stepY = first && last && size > 1 ? (last.top - first.top) / (size - 1) : 0;
+  return {
+    board,
+    shelfEl: $("rack-shelf"),
+    size,
+    first,
+    last,
+    viewport,
+    shelf,
+    stepX,
+    stepY,
+    cellWidth: first?.width ?? 0,
+    cellHeight: first?.height ?? 0,
+    cellFontSize: first ? `${Math.max(8, Math.min(24, first.width * 0.7))}px` : ""
+  };
+}
+
+function pointerDragCoords(event, drag) {
   const { width, height } = drag;
   const left = Math.max(4, Math.min(innerWidth - width - 4, event.clientX - width / 2));
   const top = Math.max(4, Math.min(innerHeight - height - 4, event.clientY - (event.pointerType === "touch" ? height + 16 : height / 2)));
-  drag.ghost.style.left = `${left}px`;
-  drag.ghost.style.top = `${top}px`;
-  return event.pointerType === "touch"
+  const point = event.pointerType === "touch"
     ? { x: left + width / 2, y: top + height / 2 }
     : { x: event.clientX, y: event.clientY };
+  return { left, top, point };
 }
 
-function tileDropTarget(x, y) {
-  const target = document.elementFromPoint(x, y);
-  if (target?.closest("#rack-shelf")) {
-    return $("rack-shelf");
+function tileDropTarget(x, y, geo) {
+  const { shelf, shelfEl, viewport, first, last, size, stepX, stepY, board } = geo;
+  if (x >= shelf.left && x <= shelf.right && y >= shelf.top && y <= shelf.bottom) {
+    return shelfEl;
   }
-  const cell = target?.closest(".board-cell");
-  if (cell) return cell;
-  const board = $("board");
-  if (target !== board) return null;
-  const size = getBoardSize(state);
-  const first = board.firstElementChild.getBoundingClientRect();
-  const last = board.lastElementChild.getBoundingClientRect();
+  if (!first || !last || !stepX || !stepY) return null;
+  if (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom) return null;
   if (x < first.left || x > last.right || y < first.top || y > last.bottom) return null;
-  const col = Math.round((x - (first.left + first.width / 2)) / ((last.left - first.left) / (size - 1)));
-  const row = Math.round((y - (first.top + first.height / 2)) / ((last.top - first.top) / (size - 1)));
-  return board.children[Math.max(0, Math.min(size - 1, row)) * size + Math.max(0, Math.min(size - 1, col))];
+  const col = Math.max(0, Math.min(size - 1, Math.round((x - (first.left + first.width / 2)) / stepX)));
+  const row = Math.max(0, Math.min(size - 1, Math.round((y - (first.top + first.height / 2)) / stepY)));
+  return board.children[row * size + col] ?? null;
 }
 
 function canDropTile(target, drag) {
@@ -1118,25 +1163,48 @@ function canDropTile(target, drag) {
   return !state.board[index] && !placements.some(tile => tile.index === index && tile.rackIndex !== drag.rackIndex);
 }
 
-function showTileDropTarget(target, drag) {
-  const onBoard = target && target !== $("rack-shelf");
-  const allowed = canDropTile(target, drag);
-  drag.ghost.classList.toggle("over-board", Boolean(onBoard));
-  drag.ghost.classList.toggle("invalid-drop-target", Boolean(onBoard && !allowed));
+function updateTileDrag(event, drag) {
+  const { left, top, point } = pointerDragCoords(event, drag);
+  const target = tileDropTarget(point.x, point.y, drag.geo);
+  const onBoard = Boolean(target && target !== drag.geo.shelfEl);
+  const targetChanged = target !== drag.target;
+  let ghostLeft = left;
+  let ghostTop = top;
   if (onBoard) {
-    const bounds = target.getBoundingClientRect();
-    drag.ghost.style.left = `${bounds.left}px`;
-    drag.ghost.style.top = `${bounds.top}px`;
-    drag.ghost.style.width = `${bounds.width}px`;
-    drag.ghost.style.height = `${bounds.height}px`;
-    drag.ghost.style.fontSize = `${Math.max(8, Math.min(24, bounds.width * 0.7))}px`;
+    if (!drag.onBoard) {
+      drag.onBoard = true;
+      drag.ghost.classList.add("over-board");
+      drag.ghost.style.width = `${drag.geo.cellWidth}px`;
+      drag.ghost.style.height = `${drag.geo.cellHeight}px`;
+      drag.ghost.style.fontSize = drag.geo.cellFontSize;
+    }
+    if (targetChanged) {
+      const index = Number(target.dataset.index);
+      const row = Math.floor(index / drag.geo.size);
+      const col = index % drag.geo.size;
+      ghostLeft = drag.geo.first.left + col * drag.geo.stepX;
+      ghostTop = drag.geo.first.top + row * drag.geo.stepY;
+      drag.ghost.style.translate = `${ghostLeft}px ${ghostTop}px 0`;
+    }
   } else {
-    drag.ghost.style.width = `${drag.width}px`;
-    drag.ghost.style.height = `${drag.height}px`;
-    drag.ghost.style.fontSize = "";
+    if (drag.onBoard) {
+      drag.onBoard = false;
+      drag.ghost.classList.remove("over-board", "invalid-drop-target");
+      drag.ghost.style.width = `${drag.width}px`;
+      drag.ghost.style.height = `${drag.height}px`;
+      drag.ghost.style.fontSize = "";
+    }
+    drag.ghost.style.translate = `${left}px ${top}px 0`;
   }
-  document.querySelectorAll(".tile-drop-target").forEach(element => element.classList.remove("tile-drop-target"));
-  if (allowed) target.classList.add("tile-drop-target");
+  if (targetChanged) {
+    drag.target = target;
+    const allowed = canDropTile(target, drag);
+    if (onBoard) drag.ghost.classList.toggle("invalid-drop-target", !allowed);
+    if (drag.highlighted && drag.highlighted !== target) drag.highlighted.classList.remove("tile-drop-target");
+    drag.highlighted = allowed ? target : null;
+    if (drag.highlighted) drag.highlighted.classList.add("tile-drop-target");
+  }
+  return { ghostLeft, ghostTop };
 }
 
 document.addEventListener("pointerdown", event => {
@@ -1148,7 +1216,10 @@ document.addEventListener("pointerdown", event => {
   const originIndex = source.classList.contains("draft") ? Number(source.dataset.index) : null;
   const rackIndex = originIndex === null ? Number(source.dataset.rackIndex)
     : placements.find(tile => tile.index === originIndex).rackIndex;
-  tileDrag = { source, rackIndex, originIndex, pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false, ghost: null };
+  tileDrag = {
+    source, rackIndex, originIndex, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+    active: false, ghost: null, geo: null, target: undefined, highlighted: null, onBoard: false
+  };
   source.setPointerCapture(event.pointerId);
 });
 
@@ -1160,6 +1231,7 @@ document.addEventListener("pointermove", event => {
   if (!drag.active) {
     drag.active = true;
     const bounds = drag.source.getBoundingClientRect();
+    drag.geo = measureDragGeometry();
     drag.ghost = drag.source.cloneNode(true);
     drag.ghost.querySelector(".move-badge")?.remove();
     drag.ghost.className = "rack-tile tile-drag-ghost";
@@ -1172,23 +1244,21 @@ document.addEventListener("pointermove", event => {
     drag.height = Math.max(48, bounds.height);
     drag.ghost.style.width = `${drag.width}px`;
     drag.ghost.style.height = `${drag.height}px`;
+    document.body.classList.add("tile-dragging");
     document.body.append(drag.ghost);
     drag.source.classList.add("drag-origin");
     drag.liftFrom = bounds;
   }
-  const point = positionTileDrag(event, drag);
+  const { ghostLeft, ghostTop } = updateTileDrag(event, drag);
   if (drag.liftFrom) {
-    const ghost = drag.ghost.getBoundingClientRect();
     if (motionAllowed()) {
       drag.ghost.animate([
-        { translate: `${drag.liftFrom.left - ghost.left}px ${drag.liftFrom.top - ghost.top}px`, scale: "1" },
-        { translate: "0 0", scale: "1.06" }
+        { transform: `translate3d(${drag.liftFrom.left - ghostLeft}px, ${drag.liftFrom.top - ghostTop}px, 0)`, scale: "1" },
+        { transform: "translate3d(0, 0, 0)", scale: drag.onBoard ? "1" : "1.06" }
       ], { duration: 150, easing: MOTION_EASE });
     }
     drag.liftFrom = null;
   }
-  drag.target = tileDropTarget(point.x, point.y);
-  showTileDropTarget(drag.target, drag);
 }, { passive: false });
 
 document.addEventListener("pointerup", event => {

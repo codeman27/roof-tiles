@@ -104,3 +104,31 @@ test("onlineDrawnCount counts replacement tiles drawn by the local player on pla
   };
   assert.equal(drawnCount(previous, afterPass, 1), 0);
 });
+
+const dropTargetStart = source.indexOf("function tileDropTarget(");
+const dropTargetEnd = source.indexOf("\nfunction canDropTile", dropTargetStart);
+assert.ok(dropTargetStart >= 0 && dropTargetEnd > dropTargetStart, "tileDropTarget helper must be present");
+const dropTargetSource = source.slice(dropTargetStart, dropTargetEnd);
+
+test("tileDropTarget resolves shelf, visible board cells, and clips to the zoomed viewport", () => {
+  const shelfEl = { id: "rack-shelf" };
+  const cells = Array.from({ length: 9 }, (_, index) => ({ dataset: { index: String(index) } }));
+  const geo = {
+    board: { children: cells },
+    shelfEl,
+    size: 3,
+    first: { left: 0, top: 0, width: 30, height: 30, right: 30, bottom: 30 },
+    last: { left: 64, top: 64, width: 30, height: 30, right: 94, bottom: 94 },
+    viewport: { left: 0, top: 0, right: 70, bottom: 70 },
+    shelf: { left: 0, top: 120, right: 100, bottom: 180 },
+    stepX: 32,
+    stepY: 32
+  };
+  const resolve = (x, y) => vm.runInNewContext(`${dropTargetSource}\ntileDropTarget(x, y, geo)`, { x, y, geo });
+
+  assert.equal(resolve(50, 150), shelfEl);
+  assert.equal(resolve(15, 15), cells[0]);
+  assert.equal(resolve(47, 47), cells[4]);
+  assert.equal(resolve(85, 85), null, "cells clipped outside the zoomed viewport must not match");
+  assert.equal(resolve(50, 105), null, "gap between board and shelf must return null");
+});
