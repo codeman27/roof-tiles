@@ -779,13 +779,26 @@ function render() {
     const name = document.createElement("span");
     name.className = "player-name";
     name.textContent = player.name;
+    const lastPlay = document.createElement("small");
+    lastPlay.className = "player-last-play";
+    if (player.lastPlay) {
+      const words = document.createElement("span");
+      words.className = "last-word";
+      words.textContent = player.lastPlay.words.join(" + ");
+      const pts = document.createElement("span");
+      pts.className = "last-pts";
+      pts.textContent = `+${player.lastPlay.score}`;
+      lastPlay.append(words, pts);
+    } else {
+      lastPlay.textContent = "No plays yet";
+    }
     const turnNote = state.over ? (onlineGame && onlineGame.status !== "finished" ? "Unconfirmed score" : "Final score")
       : isCurrent ? (onlineGame && !onlineIsTurn() ? "Their turn" : "Your turn") : "";
     const lastPlayNote = player.lastPlay ? `Last play: ${player.lastPlay.words.join(" + ")} for ${player.lastPlay.score} points.` : "";
     card.title = [turnNote, lastPlayNote].filter(Boolean).join(" · ");
     const score = document.createElement("strong");
     score.textContent = player.score;
-    card.append(avatarFor(player.name), name, score);
+    card.append(avatarFor(player.name), name, score, lastPlay);
     if (turnNote) {
       const srTurn = document.createElement("span");
       srTurn.className = "sr-only";
