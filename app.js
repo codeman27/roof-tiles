@@ -95,6 +95,7 @@ let onlineBoardVersion = 0;
 let onlineBoardLoading = false;
 let onlineBoardError = "";
 let onlineBoardNotice = "";
+let onlineBoardNoticeTimer = null;
 let onlineDraftHash = null;
 let saveBlocked = false;
 let dictionary = null;
@@ -1519,6 +1520,7 @@ function requestPlacement(index, rackIndex, from = null) {
 }
 
 function placeTile(index, rackIndex, letter, from = null) {
+  clearTransientOnlineBoardNotice();
   placements = placements.filter(tile => tile.rackIndex !== rackIndex);
   placements.push({ index, rackIndex, letter });
   selected = null;
@@ -1625,6 +1627,7 @@ function exchangeAction() {
   }
   if (!exchanging) {
     askConfirmation("Exchange letters?", "Choose letters from your rack to exchange. Unplayed letters return to your rack. The exchange ends your turn and needs at least seven tiles in the bag.", "Choose letters", () => {
+      clearTransientOnlineBoardNotice();
       clearDraft();
       announce("");
       exchanging = true;
@@ -1829,6 +1832,29 @@ function onlineDrawnCount(previous, game, playerIndex) {
   return Math.min(Math.max(0, previous.bag.length - game.state.bag.length), rackLength);
 }
 
+function setOnlineBoardNotice(message, { autoClearMs = 0 } = {}) {
+  clearTimeout(onlineBoardNoticeTimer);
+  onlineBoardNoticeTimer = null;
+  onlineBoardNotice = message;
+  if (message && autoClearMs > 0) {
+    onlineBoardNoticeTimer = setTimeout(() => {
+      onlineBoardNoticeTimer = null;
+      if (onlineBoardNotice !== message) return;
+      onlineBoardNotice = "";
+      if (activeScreen === "board") render();
+    }, autoClearMs);
+  }
+}
+
+function clearTransientOnlineBoardNotice() {
+  if (!onlineBoardNoticeTimer) return;
+  setOnlineBoardNotice("");
+  if (!onlineBoardError && !onlineGame?.issue && !onlineBoardLoading && !onlineBusy.has(`board:${onlineGame?.id}`) && onlineReady) {
+    $("online-board-status").textContent = "";
+    $("online-board-status").hidden = true;
+  }
+}
+
 async function applyOnlineBoard(game, result, force = false) {
   if (!onlineGame || onlineGame.id !== game.id || !gameService) return;
   const service = gameService;
@@ -1846,10 +1872,14 @@ async function applyOnlineBoard(game, result, force = false) {
   clearTimeout(drawTimer);
   drawTimer = null;
   if (changed) {
+    const ownLatestTurn = game.turns?.at(-1)?.author === service.friends.owner;
+    const interruptedDraft = placements.length > 0 || exchanging || $("confirm-dialog").open || $("blank-dialog").open;
     clearDraft();
     $("confirm-dialog").close();
     $("blank-dialog").close();
-    onlineBoardNotice = "The game was updated. Review the board before playing.";
+    if (!onlineBusy.has(`board:${game.id}`) && (!ownLatestTurn || interruptedDraft)) {
+      setOnlineBoardNotice("The game was updated. Review the board before playing.", { autoClearMs: 4500 });
+    }
     locked = true;
   }
   state = game.state;
@@ -1895,7 +1925,7 @@ async function openOnlineBoard(game, result, navigationMode = "push") {
   hideLetters();
   onlineGame = game;
   onlineReady = onlineConnectionReady(result);
-  onlineBoardNotice = "";
+  setOnlineBoardNotice("");
   onlineBoardError = "";
   onlineBoardLoading = true;
   state = game.state;
@@ -1914,13 +1944,14 @@ async function commitOnlineTurn(action, expectedHead) {
   }
   const key = `board:${game.id}`;
   onlineBusy.add(key);
-  onlineBoardNotice = "";
+  setOnlineBoardNotice("");
   render();
   try {
     const result = await service.commitTurn(game.id, action, { expectedHead, expectedDraftHash: onlineDraftHash });
     if (onlineGame?.id === game.id && service === gameService) {
       clearDraft();
-      onlineBoardNotice = messageSent(result.item) ? "Turn sent." : "Turn saved but not sent. Go to Home, then View your games to retry.";
+      if (messageSent(result.item)) setOnlineBoardNotice("Turn sent.", { autoClearMs: 3000 });
+      else setOnlineBoardNotice("Turn saved but not sent. Go to Home, then View your games to retry.");
     }
   } catch (error) {
     if (onlineGame?.id === game.id && service === gameService) {
