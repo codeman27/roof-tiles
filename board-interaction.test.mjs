@@ -92,13 +92,197 @@ test("renderBoard explicitly sets tabindex=0 on the focused newly created button
     focusedCell: 1,
     placements: [],
     POINTS: { A: 1 },
+    lastPlayedTurn: () => null,
     animatePlayedTiles: () => {},
+    animateLastPlayCallout: () => {},
     animateZoom: () => {},
     boardViewport: { classList: { contains: () => false, toggle: () => {} } }
   };
   vm.runInNewContext(`${renderBoardSource}\nrenderBoard()`, context);
   assert.equal(created[1].getAttribute("tabindex"), "0");
   assert.equal(created[0].getAttribute("tabindex"), "-1");
+});
+
+const lastPlayStart = source.indexOf("function lastPlayedTurn(");
+const lastPlayEnd = source.indexOf("\nfunction animatePlayedTiles(", lastPlayStart);
+assert.ok(lastPlayStart >= 0 && lastPlayEnd > lastPlayStart, "lastPlayedTurn helper must be present");
+const lastPlaySource = source.slice(lastPlayStart, lastPlayEnd);
+
+const calloutStart = source.indexOf("function animateLastPlayCallout(");
+const calloutEnd = source.indexOf("\n// Warm sparks drift up", calloutStart);
+assert.ok(calloutStart >= 0 && calloutEnd > calloutStart, "animateLastPlayCallout helper must be present");
+const calloutSource = source.slice(calloutStart, calloutEnd);
+
+test("lastPlayedTurn resolves sorted placements for the latest play and flags opponent plays", () => {
+  const board = [null, { letter: "A" }, { letter: "T" }, null];
+  const resolve = (onlineGame, owner = "me") => {
+    const result = vm.runInNewContext(`${lastPlaySource}\nlastPlayedTurn()`, {
+      state: { board },
+      onlineGame,
+      gameService: { friends: { owner } },
+      localLastPlay: null,
+      selectedGameId: null
+    });
+    return result ? { key: result.key, indices: [...result.indices], byOpponent: result.byOpponent } : result;
+  };
+
+  const opponentPlay = {
+    id: "g1",
+    turns: [{
+      id: "t1",
+      author: "friend",
+      body: { turn: { transcript: { action: "play", placements: [{ index: 2 }, { index: 1 }] } } }
+    }]
+  };
+  assert.deepEqual(resolve(opponentPlay), { key: "g1:t1", indices: [1, 2], byOpponent: true });
+
+  const ownPlay = { ...opponentPlay, turns: [{ ...opponentPlay.turns[0], author: "me" }] };
+  assert.deepEqual(resolve(ownPlay), { key: "g1:t1", indices: [1, 2], byOpponent: false });
+
+  const afterPass = {
+    id: "g1",
+    turns: [
+      opponentPlay.turns[0],
+      { id: "t2", author: "friend", body: { turn: { transcript: { action: "pass" } } } }
+    ]
+  };
+  assert.equal(resolve(afterPass), null);
+
+  const afterResign = { ...opponentPlay, resignation: { players: ["friend"], ids: ["r1"] } };
+  assert.deepEqual(resolve(afterResign), { key: "g1:t1", indices: [1, 2], byOpponent: false });
+});
+
+test("renderBoard marks only the last played non-draft tiles with last-play class and label", () => {
+  const created = [];
+  const makeButton = () => {
+    const attrs = new Map();
+    let tabIndex = 0;
+    const btn = {
+      dataset: {},
+      className: "",
+      classList: { remove() {} },
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      removeAttribute(name) { attrs.delete(name); },
+      getAttribute(name) { return attrs.get(name) ?? null; },
+      append() {},
+      getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; },
+      get tabIndex() { return tabIndex; },
+      set tabIndex(value) { tabIndex = value; attrs.set("tabindex", String(value)); }
+    };
+    created.push(btn);
+    return btn;
+  };
+  const board = {
+    dataset: {},
+    style: { setProperty() {} },
+    setAttribute() {},
+    children: [],
+    replaceChildren(frag) { this.children = frag.items; },
+    getBoundingClientRect() { return { width: 0 }; }
+  };
+  const context = {
+    $: id => id === "board" ? board : null,
+    document: {
+      createElement: tag => tag === "button" ? makeButton() : { textContent: "" },
+      createDocumentFragment: () => ({ items: [], append(item) { this.items.push(item); } })
+    },
+    clearTileFlights: () => {},
+    cancelTileDrag: () => {},
+    getBoardSize: () => 2,
+    getPremiums: () => Array.from({ length: 4 }, () => ({ word: 1, letter: 1, label: "" })),
+    boardMotionKey: () => "g1",
+    state: {
+      board: [{ letter: "C", blank: false }, { letter: "A", blank: false }, null, null],
+      players: [{ rack: ["T"] }],
+      currentPlayer: 0
+    },
+    focusedCell: 0,
+    placements: [{ index: 2, rackIndex: 0, letter: "T" }],
+    POINTS: { C: 3, A: 1, T: 1 },
+    lastPlayedTurn: () => ({ key: "g1:t1", indices: [1], byOpponent: true }),
+    animatePlayedTiles: () => {},
+    animateLastPlayCallout: () => {},
+    animateZoom: () => {},
+    boardViewport: { classList: { contains: () => false, toggle: () => {} }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }), scrollLeft: 0, scrollTop: 0 }
+  };
+  vm.runInNewContext(`${renderBoardSource}\nrenderBoard()`, context);
+  assert.equal(created[0].className.includes("last-play"), false);
+  assert.equal(created[1].className.includes("last-play"), true);
+  assert.match(created[1].getAttribute("aria-label"), /last played/);
+  assert.equal(created[2].className.includes("last-play"), false);
+});
+
+test("animateLastPlayCallout animates opponent play once when board is visible and ready", () => {
+  const animations = [];
+  const makeCell = index => {
+    const classes = new Set();
+    return {
+      index,
+      classes,
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c) },
+      animate(keyframes, options) {
+        const listeners = {};
+        const anim = {
+          index, keyframes, options, currentTime: 0,
+          addEventListener(type, fn) { listeners[type] = fn; },
+          finish() { listeners.finish?.(); }
+        };
+        animations.push(anim);
+        return anim;
+      }
+    };
+  };
+  const board = { children: [makeCell(0), makeCell(1), makeCell(2), makeCell(3)] };
+  let now = 1000;
+  const ctx = vm.createContext({
+    board,
+    state: { board: [null, { letter: "A" }, { letter: "T" }, null] },
+    boardMotionKey: () => "g1",
+    activeScreen: "home",
+    onlineBoardLoading: true,
+    onlineBoardError: "",
+    document: { hidden: false },
+    motionAllowed: () => true,
+    performance: { now: () => now },
+    LAST_PLAY_DELAY_MS: 180,
+    LAST_PLAY_STAGGER_MS: 65,
+    LAST_PLAY_CALLOUT_MS: 1150,
+    MOTION_EASE: "ease",
+    boardLastPlayReveal: null,
+    lastPlayCalloutKey: null,
+    lastPlay: { key: "g1:t1", indices: [1, 2], byOpponent: true }
+  });
+  vm.runInContext(calloutSource, ctx);
+
+  // Should not trigger while off-board or loading.
+  vm.runInContext("animateLastPlayCallout(board, lastPlay)", ctx);
+  assert.equal(animations.length, 0);
+
+  // Once visible and loaded, should trigger staggered grow/shrink callout on each placed tile.
+  ctx.activeScreen = "board";
+  ctx.onlineBoardLoading = false;
+  vm.runInContext("animateLastPlayCallout(board, lastPlay)", ctx);
+  assert.equal(animations.length, 2);
+  assert.equal(animations[0].index, 1);
+  assert.equal(animations[1].index, 2);
+  assert.equal(animations[0].options.delay, 180);
+  assert.equal(animations[1].options.delay, 245);
+  assert.equal(board.children[1].classes.has("last-play-callout"), true);
+
+  // Re-rendering for the same turn should not re-animate the same cells.
+  now += 50;
+  vm.runInContext("animateLastPlayCallout(board, lastPlay)", ctx);
+  assert.equal(animations.length, 2);
+
+  // Finishing cleans up the temporary callout z-index class.
+  animations[0].finish();
+  assert.equal(board.children[1].classes.has("last-play-callout"), false);
+
+  // A new opponent turn triggers a fresh callout.
+  now += 2000;
+  ctx.lastPlay = { key: "g1:t2", indices: [1], byOpponent: true };
+  vm.runInContext("animateLastPlayCallout(board, lastPlay)", ctx);
+  assert.equal(animations.length, 3);
 });
 
 test("locked and opponent-turn boards cannot place or recall letters", () => {

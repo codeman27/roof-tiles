@@ -151,10 +151,16 @@ const DRAW_INTERVAL_MS = 120;
 const PLAYED_TILE_MS = 360;
 const GLINT_DELAY_MS = 180;
 const GLINT_MS = 850;
+const LAST_PLAY_DELAY_MS = 180;
+const LAST_PLAY_STAGGER_MS = 65;
+const LAST_PLAY_CALLOUT_MS = 1150;
 const SCORE_GAIN_MS = 1300;
 const tileFlights = new Set();
 let boardSnapshot = null;
 let boardArrivals = null;
+let localLastPlay = null;
+let boardLastPlayReveal = null;
+let lastPlayCalloutKey = null;
 let scoreMemory = null;
 let moveBadgeKey = "";
 let activeChat = null;
@@ -253,13 +259,34 @@ function boardMotionKey() {
   return onlineGame?.id ?? selectedGameId ?? "local";
 }
 
-function animatePlayedTiles(board) {
+function lastPlayedTurn() {
+  if (!state?.board) return null;
+  if (!onlineGame) {
+    if (!localLastPlay || localLastPlay.boardId !== (selectedGameId ?? "local")) return null;
+    const indices = localLastPlay.indices.filter(index => index >= 0 && index < state.board.length && state.board[index]);
+    return indices.length ? { key: localLastPlay.key, indices, byOpponent: true } : null;
+  }
+  const turn = onlineGame.turns?.at(-1);
+  const transcript = turn?.body?.turn?.transcript;
+  if (transcript?.action !== "play" || !Array.isArray(transcript.placements)) return null;
+  const indices = [...new Set(transcript.placements
+    .map(tile => tile?.index)
+    .filter(index => Number.isInteger(index) && index >= 0 && index < state.board.length && state.board[index]))]
+    .sort((a, b) => a - b);
+  if (!indices.length) return null;
+  const owner = gameService?.friends?.owner;
+  const byOpponent = !onlineGame.resignation && Boolean(owner && turn.author && turn.author !== owner);
+  return { key: `${onlineGame.id}:${turn.id}`, indices, byOpponent };
+}
+
+function animatePlayedTiles(board, lastPlay = null) {
   const key = boardMotionKey();
   const letters = state.board.map(tile => tile?.letter ?? "");
   const now = performance.now();
   if (boardSnapshot?.key === key && boardSnapshot.letters.length === letters.length) {
     const added = letters.flatMap((letter, index) => letter && !boardSnapshot.letters[index] ? [index] : []);
-    if (added.length) boardArrivals = { key, start: now, indices: added };
+    const handledByCallout = Boolean(lastPlay?.byOpponent && lastPlay.key !== lastPlayCalloutKey);
+    if (added.length && !handledByCallout) boardArrivals = { key, start: now, indices: added };
   }
   boardSnapshot = { key, letters };
   if (!motionAllowed() || boardArrivals?.key !== key) return;
@@ -283,6 +310,48 @@ function animatePlayedTiles(board) {
     cell.classList.add("glint");
     cell.style.setProperty("--glint-delay", `${order * 55 + GLINT_DELAY_MS - elapsed}ms`);
     if (!sparked) setTimeout(() => releaseEmbers(index), Math.max(0, order * 55 + GLINT_DELAY_MS + 40 - elapsed));
+  });
+}
+
+function animateLastPlayCallout(board, lastPlay) {
+  const key = boardMotionKey();
+  if (!lastPlay?.byOpponent) {
+    if (boardLastPlayReveal?.key === key) boardLastPlayReveal = null;
+    return;
+  }
+  if (activeScreen !== "board" || onlineBoardLoading || onlineBoardError || document.hidden) return;
+  const now = performance.now();
+  if (lastPlayCalloutKey !== lastPlay.key) {
+    lastPlayCalloutKey = lastPlay.key;
+    if (!motionAllowed()) {
+      boardLastPlayReveal = null;
+      return;
+    }
+    boardLastPlayReveal = { key, playKey: lastPlay.key, start: now, indices: lastPlay.indices, animated: new WeakSet() };
+  }
+  if (!motionAllowed() || boardLastPlayReveal?.key !== key || boardLastPlayReveal.playKey !== lastPlay.key) return;
+  const elapsed = now - boardLastPlayReveal.start;
+  const stagger = Math.max(0, boardLastPlayReveal.indices.length - 1) * LAST_PLAY_STAGGER_MS;
+  if (elapsed >= LAST_PLAY_DELAY_MS + LAST_PLAY_CALLOUT_MS + stagger) {
+    boardLastPlayReveal = null;
+    return;
+  }
+  boardLastPlayReveal.indices.forEach((index, order) => {
+    const cell = board.children[index];
+    if (!cell || !state.board[index] || boardLastPlayReveal.animated.has(cell)) return;
+    boardLastPlayReveal.animated.add(cell);
+    cell.classList.add("last-play-callout");
+    const animation = cell.animate([
+      { transform: "scale(1)", boxShadow: "inset 0 -2px 0 #d6a965, inset 0 0 0 1.5px rgb(240 184 106 / .65), 0 0 8px -2px rgb(240 184 106 / .45)", offset: 0 },
+      { transform: "scale(1.38)", boxShadow: "inset 0 -2px 0 #e0b56a, 0 0 0 2.5px #f5cd8e, 0 0 22px 4px rgb(240 184 106 / .9)", offset: 0.28 },
+      { transform: "scale(0.95)", boxShadow: "inset 0 -2px 0 #d6a965, 0 0 0 1.5px var(--amber), 0 0 12px 1px rgb(240 184 106 / .55)", offset: 0.52 },
+      { transform: "scale(1.18)", boxShadow: "inset 0 -2px 0 #e0b56a, 0 0 0 2px var(--amber), 0 0 16px 2px rgb(240 184 106 / .75)", offset: 0.72 },
+      { transform: "scale(1)", boxShadow: "inset 0 -2px 0 #d6a965, inset 0 0 0 1.5px rgb(240 184 106 / .65), 0 0 8px -2px rgb(240 184 106 / .45)", offset: 1 }
+    ], { duration: LAST_PLAY_CALLOUT_MS, delay: LAST_PLAY_DELAY_MS + order * LAST_PLAY_STAGGER_MS, easing: MOTION_EASE, fill: "backwards" });
+    animation.currentTime = elapsed;
+    const cleanup = () => cell.classList.remove("last-play-callout");
+    animation.addEventListener("finish", cleanup, { once: true });
+    animation.addEventListener("cancel", cleanup, { once: true });
   });
 }
 
@@ -422,7 +491,11 @@ function showScreen(name, navigationMode = "push") {
   if (navigationMode !== "none" && (name !== activeScreen || navigation.dialog)) {
     saveNavigation(name, null, navigationMode);
   }
-  if (activeScreen === "board" && name !== "board") hideLetters();
+  if (activeScreen === "board" && name !== "board") {
+    hideLetters();
+    lastPlayCalloutKey = null;
+    boardLastPlayReveal = null;
+  }
   activeScreen = name;
   $("screen-back").hidden = name === "home" || name === "onboarding";
   document.body.classList.toggle("board-screen", name === "board");
@@ -862,6 +935,8 @@ function renderBoard({ deferZoom = false } = {}) {
   board.setAttribute("aria-label", `${size} by ${size} word game board`);
   if (focusedCell >= state.board.length) focusedCell = Math.floor(state.board.length / 2);
   const draftByIndex = new Map(placements.map(tile => [tile.index, tile]));
+  const lastPlay = lastPlayedTurn();
+  const lastPlaySet = lastPlay ? new Set(lastPlay.indices) : null;
   const reuse = board.children.length === state.board.length;
   const fragment = reuse ? null : document.createDocumentFragment();
   const centerIndex = Math.floor(state.board.length / 2);
@@ -877,12 +952,14 @@ function renderBoard({ deferZoom = false } = {}) {
     let ariaLabel = "";
     const coordinate = `Row ${Math.floor(index / size) + 1}, column ${index % size + 1}`;
     if (tile) {
+      const isLastPlay = !draft && Boolean(lastPlaySet?.has(index));
       className += " letter";
       if (draft) className += " draft";
+      if (isLastPlay) className += " last-play";
       if (tile.blank) className += " blank-tile";
       label = tile.letter;
       pointsText = String(tile.blank ? 0 : POINTS[tile.letter]);
-      ariaLabel = `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : ", played; tap to look up words"}`;
+      ariaLabel = `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : `${isLastPlay ? ", last played" : ", played"}; tap to look up words`}`;
     } else {
       if (premium.word > 1) className += " word-bonus";
       if (premium.letter > 1) className += " letter-bonus";
@@ -918,7 +995,8 @@ function renderBoard({ deferZoom = false } = {}) {
     if (fragment) fragment.append(cell);
   }
   if (fragment) board.replaceChildren(fragment);
-  animatePlayedTiles(board);
+  animatePlayedTiles(board, lastPlay);
+  animateLastPlayCallout(board, lastPlay);
   const viewport = boardViewport;
   const wasZoomed = viewport.classList.contains("zoomed");
   const isZoomed = placements.length > 0;
@@ -1588,9 +1666,13 @@ $("undo-letter").addEventListener("click", () => {
   const tile = placements[placements.length - 1];
   recallTile(tile, tileMotionFrom($("board").querySelector(`[data-index="${tile.index}"]`)));
 });
-function commit(nextState, drawnCount = 0) {
+function commit(nextState, drawnCount = 0, playedIndices = []) {
   pendingDraws[state.currentPlayer] = drawnCount;
   state = nextState;
+  const boardId = selectedGameId ?? "local";
+  localLastPlay = playedIndices.length
+    ? { boardId, key: `${boardId}:${nextState.turn}`, indices: [...playedIndices].sort((a, b) => a - b) }
+    : null;
   if (state.over) pendingDraws = [0, 0];
   save();
   hideLetters();
@@ -1610,7 +1692,8 @@ $("play-word").addEventListener("click", () => {
   askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and sends it to your opponent.`, "Play word", () => {
     if (onlineGame) return commitOnlineTurn(action, head);
     const drawnCount = Math.min(7 - state.players[state.currentPlayer].rack.length + placements.length, state.bag.length);
-    commit(playMove(state, placements, dictionary), drawnCount);
+    const playedIndices = placements.map(tile => tile.index);
+    commit(playMove(state, placements, dictionary), drawnCount, playedIndices);
   });
 });
 function askConfirmation(heading, description, label, action, available = true) {

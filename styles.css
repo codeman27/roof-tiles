@@ -603,6 +603,9 @@ dialog .definition-credit { font-size: 13px; }
 .board-cell.word-bonus.center { color: var(--amber); font-size: 1.4em; text-shadow: 0 0 8px rgb(240 184 106 / .7); }
 .board-cell.letter, .rack-tile { background: var(--ivory); color: var(--tile-ink); font-family: var(--font-display); font-weight: 700; }
 .board-cell.letter { box-shadow: inset 0 -2px 0 #d9c18c, 0 0 6px -1px rgb(255 200 120 / .35); }
+.board-cell.letter.last-play { background: linear-gradient(155deg, #fff8ea, #f5e1b8); box-shadow: inset 0 -2px 0 #d6a965, inset 0 0 0 1.5px rgb(240 184 106 / .65), 0 0 8px -2px rgb(240 184 106 / .45); }
+.board-cell.letter.last-play::before { content: ""; position: absolute; top: 2px; right: 2px; width: clamp(3px, 18%, 5px); height: clamp(3px, 18%, 5px); border-radius: 50%; background: var(--ember); opacity: .78; pointer-events: none; }
+.board-cell.last-play-callout { z-index: 4; }
 button.board-cell { border: 0; padding: 0; }
 button.board-cell:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; z-index: 1; }
 .board-cell.draft { background: linear-gradient(155deg, #fffaf0, #f6dfa5); box-shadow: 0 0 0 1.5px var(--amber), 0 0 12px rgb(240 184 106 / .55); }
