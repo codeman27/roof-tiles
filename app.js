@@ -1481,7 +1481,14 @@ async function showDefinition(word) {
     }
     result.replaceChildren();
     if (!matches.length) {
-      result.textContent = "No definition is available in the local dictionary for this word.";
+      const message = document.createElement("p");
+      message.textContent = "No definition is available in the local dictionary for this word.";
+      const source = document.createElement("a");
+      source.href = `https://en.wiktionary.org/wiki/${encodeURIComponent(word.toLowerCase())}#English`;
+      source.target = "_blank";
+      source.rel = "noopener noreferrer";
+      source.textContent = `Look up ${word.toLowerCase()} on Wiktionary`;
+      result.append(message, source);
       return;
     }
     for (const match of matches) {
@@ -1500,6 +1507,8 @@ async function showDefinition(word) {
       if (wiktionary) {
         const source = document.createElement("a");
         source.href = `https://en.wiktionary.org/wiki/${encodeURIComponent(match.word)}#English`;
+        source.target = "_blank";
+        source.rel = "noopener noreferrer";
         source.textContent = `Wiktionary: ${match.word}`;
         result.append(source);
       }

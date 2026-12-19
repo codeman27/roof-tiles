@@ -25,6 +25,8 @@ export function findWiktionaryDefinitions(dictionary, word) {
   if (Object.hasOwn(dictionary.entries, spelling)) {
     return [{ word: spelling, entries: dictionary.entries[spelling] }];
   }
-  if (!Object.hasOwn(dictionary.forms, spelling)) return [];
-  return dictionary.forms[spelling].map(lemma => ({ word: lemma, entries: dictionary.entries[lemma] }));
+  if (Object.hasOwn(dictionary.forms, spelling)) {
+    return dictionary.forms[spelling].map(lemma => ({ word: lemma, entries: dictionary.entries[lemma] }));
+  }
+  return findDefinitions(dictionary.entries, spelling);
 }

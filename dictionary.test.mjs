@@ -38,10 +38,16 @@ test("offline Wiktionary includes missing words and resolves related forms", () 
   assert.ok(nurr.some(match => match.word === "knur" && match.entries.some(([, text]) => /wooden ball/i.test(text))));
   const selfie = findWiktionaryDefinitions(wiktionary, "SELFIE");
   assert.ok(selfie.some(match => match.word === "selfie" && match.entries.some(([, text]) => /photograph/i.test(text))));
+  const debel = findWiktionaryDefinitions(wiktionary, "DEBEL");
+  assert.ok(debel.some(match => match.word === "debel" && match.entries.some(([, text]) => /conquer/i.test(text))));
+  const debelled = findWiktionaryDefinitions(wiktionary, "DEBELLED");
+  assert.ok(debelled.some(match => match.word === "debel" && match.entries.some(([, text]) => /conquer/i.test(text))));
+  const suffixFallback = findWiktionaryDefinitions({ entries: { widget: [["noun", "a small gadget"]] }, forms: {} }, "WIDGETS");
+  assert.deepEqual(suffixFallback, [{ word: "widget", entries: [["noun", "a small gadget"]] }]);
   assert.deepEqual(findWiktionaryDefinitions(wiktionary, "QZXQZX"), []);
   const covered = words.filter(word => Object.hasOwn(definitions, word)
     || Object.hasOwn(wiktionary.entries, word) || Object.hasOwn(wiktionary.forms, word));
-  assert.ok(covered.length > 225000, "The offline definition supplement is incomplete.");
+  assert.ok(covered.length > 255000, "The offline definition supplement is incomplete.");
   assert.ok(Object.values(wiktionary.forms).every(lemmas =>
     lemmas.length && lemmas.every(lemma => Object.hasOwn(wiktionary.entries, lemma))));
 });

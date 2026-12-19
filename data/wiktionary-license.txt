@@ -5,9 +5,11 @@ Creative Commons Attribution-ShareAlike 4.0:
 https://creativecommons.org/licenses/by-sa/4.0/
 
 Source: https://github.com/igarashitm/dictpack/releases/tag/v2026.12.05.001
-English entries extracted using Wiktextract (https://kaikki.org/) and
-packaged by dictpack from a 2026-12-05 extract. The source also identifies
-the GNU Free Documentation License as an available Wiktionary license.
+and https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz
+English entries extracted using Wiktextract (https://kaikki.org/), combining
+the dictpack 2026-12-05 extract with archaic, obsolete, rare, and dated
+entries from kaikki.org. The source also identifies the GNU Free Documentation
+License as an available Wiktionary license.
 
 Changes: entries were filtered to playable spellings and related forms,
 and reduced to part of speech, sense labels, definitions, and form links.
