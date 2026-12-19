@@ -128,7 +128,7 @@ const navigationSession = `${Date.now()}-${Math.random()}`;
 let navigation = { session: navigationSession, screen: activeScreen, dialog: null, depth: 0 };
 let navigationVersion = 0;
 const navigationDialogs = new Set([
-  "game-menu-dialog", "about-dialog", "game-details-dialog", "rules-dialog", "delete-account-dialog",
+  "game-menu-dialog", "about-dialog", "dictionary-dialog", "rules-dialog", "delete-account-dialog",
   "invite-dialog", "backup-dialog", "restore-dialog", "device-link-dialog"
 ]);
 history.replaceState({ ...history.state, roofTilesNavigation: navigation }, "");
@@ -409,8 +409,7 @@ const RULES = [
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
-  ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."],
-  ["About the dictionary", "Words are checked offline using combined word-list, Wordnik, and ESDB/SCOWL lists. Tap a played tile to look up offline definitions from Open English WordNet and Wiktionary. Some playable words have no definition. This is not an official Scrabble list; names and one-letter words are not supported."]
+  ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."]
 ];
 
 function reportError(message, source = "general") {
@@ -596,7 +595,6 @@ window.addEventListener("popstate", event => {
 function updateMenu() {
   $("game-turn-actions").hidden = activeScreen !== "board" || !state || locked || state.over
     || (onlineGame && !onlineIsTurn());
-  $("game-details").disabled = !state;
   if ($("new-game")) $("new-game").disabled = true;
 }
 
@@ -686,7 +684,6 @@ function renderRules() {
   $("rules-page").textContent = `${rulesPage + 1} of ${RULES.length}`;
   $("rules-previous").disabled = rulesPage === 0;
   $("rules-next").disabled = rulesPage === RULES.length - 1;
-  $("rules-license").hidden = rulesPage !== RULES.length - 1;
 }
 $("rules-previous").addEventListener("click", () => {
   rulesPage--;
@@ -848,7 +845,6 @@ function render() {
   if ($("handoff-heading")) $("handoff-heading").textContent = onlineGame ? "Ready for your turn?" : `Pass the device to ${current.name}.`;
   if ($("handoff-description")) $("handoff-description").textContent = onlineGame ? "Only completed turns are sent; unplayed placements stay here." : "Your letters stay hidden until you’re ready.";
   if ($("reveal-rack")) $("reveal-rack").textContent = "Show my letters";
-  $("last-move").textContent = state.lastMove;
   renderBagCount();
   if (needsHandoff) return;
   $("player-scores").replaceChildren();
@@ -900,7 +896,6 @@ function render() {
     }
     $("player-scores").append(card);
   });
-  $("last-move").textContent = state.lastMove;
   $("rack-section").hidden = state.over || Boolean(onlineGame && (locked || onlineBoardLoading || onlineBoardError));
   if (state.over) {
     const [a, b] = state.players;
@@ -1126,7 +1121,6 @@ function renderBagCount() {
   remaining.append(num, unit);
   remaining.setAttribute("aria-label", `${text} in the bag`);
   remaining.title = `${text} in the bag`;
-  $("bag-count").textContent = `${text} in the bag`;
 }
 
 function revealDrawnTile() {
