@@ -375,3 +375,196 @@ test("tileDropTarget resolves shelf, visible board cells, and clips to the zoome
   assert.equal(resolve(85, 85), null, "cells clipped outside the zoomed viewport must not match");
   assert.equal(resolve(50, 105), null, "gap between board and shelf must return null");
 });
+
+const playerPlaysStart = source.indexOf("function playerWordPlays(");
+const playerPlaysEnd = source.indexOf("\nfunction render()", playerPlaysStart);
+assert.ok(playerPlaysStart >= 0 && playerPlaysEnd > playerPlaysStart, "player play history helpers must be present");
+const playerPlaysSource = source.slice(playerPlaysStart, playerPlaysEnd);
+
+test("playerWordPlays lists each player's past word plays newest-first, skipping passes and exchanges", () => {
+  const onlineGame = {
+    id: "g1",
+    players: ["alice-key", "bob-key"],
+    turns: [
+      { author: "alice-key", body: { turnNumber: 1, turn: { transcript: { action: "play" }, state: { players: [{ lastPlay: { words: ["CAT"], score: 10 } }, {}] } } } },
+      { author: "bob-key", body: { turnNumber: 2, turn: { transcript: { action: "pass" }, state: { players: [{ lastPlay: { words: ["CAT"], score: 10 } }, {}] } } } },
+      { author: "alice-key", body: { turnNumber: 3, turn: { transcript: { action: "exchange" }, state: { players: [{ lastPlay: { words: ["CAT"], score: 10 } }, {}] } } } },
+      { author: "bob-key", body: { turnNumber: 4, turn: { transcript: { action: "play" }, state: { players: [{ lastPlay: { words: ["CAT"], score: 10 } }, { lastPlay: { words: ["BOAT", "AT"], score: 18 } }] } } } },
+      { author: "alice-key", body: { turnNumber: 5, turn: { transcript: { action: "play" }, state: { players: [{ lastPlay: { words: ["QUIZ"], score: 44 } }, { lastPlay: { words: ["BOAT", "AT"], score: 18 } }] } } } }
+    ]
+  };
+  const ctx = vm.createContext({
+    state: { players: [{ name: "Alice" }, { name: "Bob" }] },
+    onlineGame,
+    selectedGameId: null,
+    localPlayHistory: new Map(),
+    $: () => null,
+    document: { addEventListener() {} }
+  });
+  vm.runInContext(playerPlaysSource, ctx);
+
+  const playsOf = index => JSON.parse(JSON.stringify(vm.runInContext(`playerWordPlays(${index})`, ctx)));
+
+  assert.deepEqual(playsOf(0), [
+    { turn: 5, words: ["QUIZ"], score: 44 },
+    { turn: 1, words: ["CAT"], score: 10 }
+  ]);
+  assert.deepEqual(playsOf(1), [
+    { turn: 4, words: ["BOAT", "AT"], score: 18 }
+  ]);
+
+  // Local games read from localPlayHistory in newest-first order.
+  ctx.onlineGame = null;
+  ctx.selectedGameId = 7;
+  ctx.localPlayHistory.set(7, [
+    [{ turn: 1, words: ["BLOOM"], score: 22 }, { turn: 3, words: ["TILE"], score: 12 }],
+    []
+  ]);
+  assert.deepEqual(playsOf(0), [
+    { turn: 3, words: ["TILE"], score: 12 },
+    { turn: 1, words: ["BLOOM"], score: 22 }
+  ]);
+  assert.deepEqual(playsOf(1), []);
+});
+
+test("player plays popover toggles, switches players, drag-scrolls, and closes on outside click or Escape", () => {
+  class FakeElement {
+    constructor(tag = "div", id = "") {
+      this.tagName = tag;
+      this.id = id;
+      this.hidden = false;
+      this.textContent = "";
+      this.children = [];
+      this.dataset = {};
+      this.attrs = new Map();
+      this.listeners = new Map();
+      this.classes = new Set();
+      this.scrollTop = 0;
+      this.scrollHeight = 400;
+      this.clientHeight = 160;
+      this.focused = false;
+      this.classList = {
+        add: name => this.classes.add(name),
+        remove: name => this.classes.delete(name),
+        toggle: (name, force) => force ? this.classes.add(name) : this.classes.delete(name),
+        contains: name => this.classes.has(name)
+      };
+    }
+    setAttribute(name, value) { this.attrs.set(name, String(value)); }
+    getAttribute(name) { return this.attrs.get(name) ?? null; }
+    addEventListener(type, fn) { this.listeners.set(type, fn); }
+    replaceChildren(...items) { this.children = [...items]; }
+    append(...items) { this.children.push(...items); }
+    contains(target) { return target === this || this.children.some(child => child.contains?.(target)); }
+    closest(selector) { return selector === ".player-score" && this.classes.has("player-score") ? this : null; }
+    focus() { this.focused = true; }
+  }
+
+  const popover = new FakeElement("div", "player-plays-popover");
+  popover.hidden = true;
+  const header = new FakeElement("div", "player-plays-header");
+  const avatar = new FakeElement("span", "player-plays-avatar");
+  const heading = new FakeElement("strong", "player-plays-heading");
+  const meta = new FakeElement("small", "player-plays-meta");
+  const list = new FakeElement("ol", "player-plays-list");
+  const empty = new FakeElement("p", "player-plays-empty");
+  popover.append(header, list, empty);
+
+  const card0 = new FakeElement("button");
+  card0.classes.add("player-score");
+  card0.dataset.playerIndex = "0";
+  const card1 = new FakeElement("button");
+  card1.classes.add("player-score");
+  card1.dataset.playerIndex = "1";
+  const scores = new FakeElement("div", "player-scores");
+  scores.append(card0, card1);
+  scores.querySelectorAll = () => [card0, card1];
+  scores.querySelector = sel => sel.includes('"0"') ? card0 : card1;
+
+  const outsideEl = new FakeElement("button");
+  const docListeners = new Map();
+  const elements = {
+    "player-plays-popover": popover,
+    "player-plays-header": header,
+    "player-plays-avatar": avatar,
+    "player-plays-heading": heading,
+    "player-plays-meta": meta,
+    "player-plays-list": list,
+    "player-plays-empty": empty,
+    "player-scores": scores
+  };
+
+  const ctx = vm.createContext({
+    Element: FakeElement,
+    $: id => elements[id] ?? null,
+    document: {
+      createElement: tag => new FakeElement(tag),
+      addEventListener(type, fn) { docListeners.set(type, fn); }
+    },
+    setTimeout: fn => fn(),
+    state: { players: [{ name: "Sam", score: 34 }, { name: "Rose", score: 18 }] },
+    onlineGame: {
+      id: "g1",
+      players: ["sam", "rose"],
+      turns: [
+        { author: "sam", body: { turnNumber: 1, turn: { transcript: { action: "play" }, state: { players: [{ lastPlay: { words: ["BLOOM"], score: 22 } }, {}] } } } },
+        { author: "rose", body: { turnNumber: 2, turn: { transcript: { action: "play" }, state: { players: [{}, { lastPlay: { words: ["MOSS"], score: 18 } }] } } } },
+        { author: "sam", body: { turnNumber: 3, turn: { transcript: { action: "play" }, state: { players: [{ lastPlay: { words: ["TILE"], score: 12 } }, {}] } } } }
+      ]
+    },
+    selectedGameId: null,
+    localPlayHistory: new Map(),
+    openPlayerPlaysIndex: null,
+    openPlayerPlaysGameKey: null,
+    playsListDrag: null,
+    suppressNextDismissClick: false,
+    localPlayerIndex: () => 0,
+    boardMotionKey: () => "g1",
+    initial: name => name[0]
+  });
+  vm.runInContext(playerPlaysSource, ctx);
+
+  // Open player 0's plays
+  vm.runInContext("togglePlayerPlays(0)", ctx);
+  assert.equal(popover.hidden, false);
+  assert.equal(heading.textContent, "Sam");
+  assert.equal(meta.textContent, "2 plays");
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0].children[0].textContent, "TILE");
+  assert.equal(list.children[0].children[1].textContent, "+12");
+  assert.equal(popover.classes.has("align-end"), false);
+  assert.equal(card0.getAttribute("aria-expanded"), "true");
+
+  // Mouse drag-to-scroll updates scrollTop without closing
+  list.listeners.get("pointerdown")({ pointerType: "mouse", button: 0, pointerId: 1, clientY: 200 });
+  list.listeners.get("pointermove")({ pointerId: 1, clientY: 140 });
+  assert.equal(list.scrollTop, 60);
+  list.listeners.get("pointerup")({ pointerId: 1 });
+  assert.equal(popover.hidden, false);
+
+  // Switching to opponent updates popover and aligns to end
+  vm.runInContext("togglePlayerPlays(1)", ctx);
+  assert.equal(popover.hidden, false);
+  assert.equal(heading.textContent, "Rose");
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0].children[0].textContent, "MOSS");
+  assert.equal(list.children[0].children[1].textContent, "+18");
+  assert.equal(popover.classes.has("align-end"), true);
+  assert.equal(card1.getAttribute("aria-expanded"), "true");
+  assert.equal(card0.getAttribute("aria-expanded"), "false");
+
+  // Clicking outside closes the popover and suppresses the stray click
+  let stopped = false;
+  docListeners.get("pointerdown")({ target: outsideEl, stopPropagation() { stopped = true; } });
+  assert.equal(popover.hidden, true);
+  assert.equal(stopped, true);
+  assert.equal(card1.getAttribute("aria-expanded"), "false");
+
+  // Escape closes and returns focus to the open player card
+  vm.runInContext("togglePlayerPlays(0)", ctx);
+  assert.equal(popover.hidden, false);
+  docListeners.get("keydown")({ key: "Escape" });
+  assert.equal(popover.hidden, true);
+  assert.equal(card0.focused, true);
+});
+

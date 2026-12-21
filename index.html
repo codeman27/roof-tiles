@@ -85,6 +85,17 @@
           <div class="score-banner">
             <div class="player-scores" id="player-scores"></div>
             <span id="tiles-remaining" class="bag-pill" role="status" aria-live="polite" aria-atomic="true"></span>
+            <div id="player-plays-popover" class="player-plays-popover" role="region" aria-labelledby="player-plays-heading" hidden>
+              <div class="player-plays-header" id="player-plays-header">
+                <span class="avatar" id="player-plays-avatar" aria-hidden="true"></span>
+                <div class="player-plays-title">
+                  <strong id="player-plays-heading"></strong>
+                  <small id="player-plays-meta"></small>
+                </div>
+              </div>
+              <ol id="player-plays-list" class="player-plays-list"></ol>
+              <p id="player-plays-empty" class="player-plays-empty" hidden>No word plays yet.</p>
+            </div>
           </div>
           <div class="action-shortcuts" id="game-turn-actions" role="group" aria-label="Turn actions" hidden>
             <button type="button" class="action-shortcut" id="pass-turn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M13 7l5 5-5 5M20 5v14"/></svg><span>Pass turn</span></button>
@@ -183,7 +194,7 @@
       </details>
     </section>
   </main>
-  <footer class="build-info"><span><span id="app-version">v0.4.29</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
+  <footer class="build-info"><span><span id="app-version">v0.4.30</span> · Updated <time id="app-updated" datetime="">development build</time></span><button type="button" class="text-btn" id="reload-update" hidden>Update ready · Reload</button></footer>
   <dialog id="game-menu-dialog" class="sheet" aria-labelledby="game-menu-heading">
     <div class="menu-heading"><h2 id="game-menu-heading">Menu</h2><button type="button" class="icon-btn icon-btn-quiet" data-close="game-menu-dialog" aria-label="Close menu" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
     <div class="menu-player" id="menu-player" hidden><span class="avatar" id="menu-avatar" aria-hidden="true"></span><span class="menu-player-text"><strong id="menu-player-name"></strong><span>Friend code · <span id="menu-player-code"></span></span></span></div>

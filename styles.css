@@ -556,9 +556,12 @@ dialog .definition-credit { font-size: 13px; }
 /* ---------- Board: the felt table ---------- */
 .game-layout { display: block; height: 100%; }
 .game-surface { min-width: 0; }
-.score-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 6px; }
+.score-banner { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 6px; }
 .player-scores { display: contents; }
-.player-score { position: relative; min-width: 0; margin: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 3px 7px; padding: 5px 10px 5px 6px; border: 1px solid rgb(255 255 255 / .08); border-radius: 16px; background: rgb(255 255 255 / .05); line-height: 1.15; transition: background-color .45s var(--ease-out), border-color .45s var(--ease-out), box-shadow .45s var(--ease-out); }
+.player-score { position: relative; min-width: 0; margin: 0; appearance: none; font: inherit; color: inherit; text-align: left; cursor: pointer; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 3px 7px; padding: 5px 10px 5px 6px; border: 1px solid rgb(255 255 255 / .08); border-radius: 16px; background: rgb(255 255 255 / .05); line-height: 1.15; transition: background-color .45s var(--ease-out), border-color .45s var(--ease-out), box-shadow .45s var(--ease-out); }
+.player-score:hover { border-color: rgb(255 214 150 / .3); background: rgb(255 255 255 / .09); }
+.player-score:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.player-score.plays-open { border-color: var(--amber); background: rgb(240 184 106 / .18); box-shadow: 0 0 24px -6px rgb(255 190 110 / .55); }
 .player-score.you { grid-column: 1; grid-row: 1; }
 .player-score.opponent { grid-column: 3; grid-row: 1; margin: 0; grid-template-columns: auto minmax(0, 1fr) 28px; padding: 5px 6px 5px 10px; }
 .player-score.opponent .avatar { grid-column: 3; grid-row: 1; }
@@ -588,6 +591,29 @@ dialog .definition-credit { font-size: 13px; }
 .bag-pill { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 40px; padding: 2px 8px; border: 1px solid rgb(255 255 255 / .08); border-radius: 14px; background: rgb(0 0 0 / .22); color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1; }
 .bag-pill strong { color: var(--ink); font-size: 13px; font-weight: 750; }
 .bag-pill small { margin-top: 2px; font-size: 9.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.player-plays-popover { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; width: min(290px, 100%); border: 1px solid var(--amber-line); border-radius: var(--radius-md); background: linear-gradient(180deg, #1d352d, #142720); box-shadow: var(--shadow-lg); overflow: hidden; animation: popover-in .14s var(--ease-out); }
+.player-plays-popover.align-end { left: auto; right: 0; }
+@keyframes popover-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-plays-popover { animation: none; }
+}
+.player-plays-header { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: rgb(0 0 0 / .16); }
+.player-plays-header .avatar { width: 26px; height: 26px; font-size: 13px; flex: none; background: var(--sage); color: var(--ink); box-shadow: none; }
+.player-plays-header.you .avatar { background: linear-gradient(155deg, #d4693f, #b44c27); color: #fff3e2; }
+.player-plays-title { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex: 1; }
+.player-plays-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; color: var(--ink); }
+.player-plays-title small { flex: none; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.player-plays-list { margin: 0; padding: 4px 0; list-style: none; max-height: min(260px, 42dvh); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: rgb(244 234 214 / .24) transparent; }
+.player-plays-list.scrollable { cursor: grab; user-select: none; }
+.player-plays-list.dragging { cursor: grabbing; }
+.player-plays-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid rgb(244 234 214 / .06); }
+.player-plays-list li:last-child { border-bottom: 0; }
+.player-plays-list .play-words { min-width: 0; font-size: 13.5px; font-weight: 700; letter-spacing: .03em; color: var(--ink); overflow-wrap: anywhere; }
+.player-plays-list .play-points { flex: none; padding: 1px 7px; border-radius: 999px; background: var(--amber-soft); color: var(--amber-light); font-size: 12.5px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.player-plays-empty { margin: 0; padding: 16px 14px; color: var(--muted); font-size: 13.5px; text-align: center; }
 .action-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .action-shortcut { position: relative; min-width: 0; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 4px; border: 1px solid rgb(255 255 255 / .1); border-radius: 12px; background: rgb(255 255 255 / .06); color: var(--ink); font: 650 13.5px/1.1 var(--font-ui); transition: background-color .15s, border-color .15s; }
 .action-shortcut:hover { background: rgb(255 255 255 / .1); border-color: var(--line-strong); }

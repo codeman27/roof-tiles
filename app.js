@@ -159,6 +159,11 @@ const tileFlights = new Set();
 let boardSnapshot = null;
 let boardArrivals = null;
 let localLastPlay = null;
+const localPlayHistory = new Map();
+let openPlayerPlaysIndex = null;
+let openPlayerPlaysGameKey = null;
+let playsListDrag = null;
+let suppressNextDismissClick = false;
 let boardLastPlayReveal = null;
 let lastPlayCalloutKey = null;
 let scoreMemory = null;
@@ -466,6 +471,7 @@ function clearDraft() {
 }
 
 function hideLetters() {
+  closePlayerPlays();
   clearTimeout(drawTimer);
   drawTimer = null;
   locked = true;
@@ -532,6 +538,7 @@ function goBack() {
 }
 
 function openNavigationDialog(id) {
+  closePlayerPlays();
   document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
   saveNavigation(activeScreen, id);
   $(id).showModal();
@@ -641,6 +648,7 @@ $("new-game-form")?.addEventListener("submit", event => {
   state = createGame(names);
   pendingDraws = [7, 7];
   selectedGameId = games.reduce((max, game) => Math.max(max, game.id), 0) + 1;
+  localPlayHistory.set(selectedGameId, [[], []]);
   games.push({ id: selectedGameId, state, pendingDraws: [...pendingDraws] });
   focusedCell = Math.floor(BOARD_SIZE * BOARD_SIZE / 2);
   $("app-error").hidden = true;
@@ -811,6 +819,145 @@ function renderGames() {
   });
 }
 
+function playerWordPlays(playerIndex) {
+  if (!state?.players?.[playerIndex]) return [];
+  if (onlineGame) {
+    const playerKey = onlineGame.players?.[playerIndex];
+    if (!playerKey || !Array.isArray(onlineGame.turns)) return [];
+    const plays = [];
+    for (const turn of onlineGame.turns) {
+      if (turn?.author !== playerKey || turn?.body?.turn?.transcript?.action !== "play") continue;
+      const play = turn.body?.turn?.state?.players?.[playerIndex]?.lastPlay;
+      if (!play || !Array.isArray(play.words) || !play.words.length || !Number.isFinite(play.score)) continue;
+      plays.push({ turn: turn.body?.turnNumber ?? null, words: [...play.words], score: play.score });
+    }
+    return plays.reverse();
+  }
+  const boardId = selectedGameId ?? "local";
+  const recorded = localPlayHistory.get(boardId)?.[playerIndex];
+  if (recorded?.length) return recorded.slice().reverse();
+  const fallback = state.players[playerIndex].lastPlay;
+  return fallback?.words?.length ? [{ turn: null, words: [...fallback.words], score: fallback.score }] : [];
+}
+
+function closePlayerPlays() {
+  openPlayerPlaysIndex = null;
+  openPlayerPlaysGameKey = null;
+  playsListDrag = null;
+  const popover = $("player-plays-popover");
+  if (popover) popover.hidden = true;
+  const list = $("player-plays-list");
+  if (list) list.classList.remove("dragging");
+  $("player-scores")?.querySelectorAll(".player-score").forEach(button => {
+    button.classList.remove("plays-open");
+    button.setAttribute("aria-expanded", "false");
+  });
+}
+
+function renderPlayerPlaysPopover({ resetScroll = false } = {}) {
+  const popover = $("player-plays-popover");
+  const list = $("player-plays-list");
+  const empty = $("player-plays-empty");
+  if (!popover || !list || !empty) return;
+  if (openPlayerPlaysIndex === null || !state?.players?.[openPlayerPlaysIndex]) {
+    closePlayerPlays();
+    return;
+  }
+  const playerIndex = openPlayerPlaysIndex;
+  const player = state.players[playerIndex];
+  const plays = playerWordPlays(playerIndex);
+  const isYou = playerIndex === localPlayerIndex();
+  $("player-plays-header").classList.toggle("you", isYou);
+  $("player-plays-avatar").textContent = initial(player.name);
+  $("player-plays-heading").textContent = player.name;
+  $("player-plays-meta").textContent = `${plays.length} ${plays.length === 1 ? "play" : "plays"}`;
+  popover.classList.toggle("align-end", !isYou);
+  list.replaceChildren();
+  for (const play of plays) {
+    const item = document.createElement("li");
+    const words = document.createElement("span");
+    words.className = "play-words";
+    words.textContent = play.words.join(" + ");
+    const points = document.createElement("span");
+    points.className = "play-points";
+    points.textContent = `+${play.score}`;
+    item.append(words, points);
+    list.append(item);
+  }
+  empty.hidden = plays.length > 0;
+  list.hidden = plays.length === 0;
+  popover.hidden = false;
+  if (resetScroll) list.scrollTop = 0;
+  list.classList.toggle("scrollable", list.scrollHeight > list.clientHeight + 1);
+  $("player-scores")?.querySelectorAll(".player-score").forEach(button => {
+    const active = Number(button.dataset.playerIndex) === playerIndex;
+    button.classList.toggle("plays-open", active);
+    button.setAttribute("aria-expanded", String(active));
+  });
+}
+
+function togglePlayerPlays(playerIndex) {
+  if (!state?.players?.[playerIndex]) return;
+  if (openPlayerPlaysIndex === playerIndex) {
+    closePlayerPlays();
+    return;
+  }
+  openPlayerPlaysIndex = playerIndex;
+  openPlayerPlaysGameKey = boardMotionKey();
+  renderPlayerPlaysPopover({ resetScroll: true });
+}
+
+$("player-plays-list")?.addEventListener("pointerdown", event => {
+  const list = $("player-plays-list");
+  if (!list || event.pointerType !== "mouse" || event.button !== 0 || list.scrollHeight <= list.clientHeight + 1) return;
+  playsListDrag = { pointerId: event.pointerId, startY: event.clientY, startScrollTop: list.scrollTop };
+  list.setPointerCapture?.(event.pointerId);
+  list.classList.add("dragging");
+});
+$("player-plays-list")?.addEventListener("pointermove", event => {
+  const list = $("player-plays-list");
+  if (!list || !playsListDrag || event.pointerId !== playsListDrag.pointerId) return;
+  list.scrollTop = playsListDrag.startScrollTop - (event.clientY - playsListDrag.startY);
+});
+function endPlaysListDrag(event) {
+  const list = $("player-plays-list");
+  if (!playsListDrag || (event && event.pointerId !== playsListDrag.pointerId)) return;
+  list?.releasePointerCapture?.(playsListDrag.pointerId);
+  list?.classList.remove("dragging");
+  playsListDrag = null;
+}
+$("player-plays-list")?.addEventListener("pointerup", endPlaysListDrag);
+$("player-plays-list")?.addEventListener("pointercancel", endPlaysListDrag);
+
+document.addEventListener("pointerdown", event => {
+  if (openPlayerPlaysIndex === null) return;
+  const popover = $("player-plays-popover");
+  if (!popover || popover.hidden) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target && (popover.contains(target) || target.closest(".player-score"))) return;
+  closePlayerPlays();
+  suppressNextDismissClick = true;
+  event.stopPropagation();
+}, true);
+function clearDismissClickSuppression() {
+  if (!suppressNextDismissClick) return;
+  setTimeout(() => { suppressNextDismissClick = false; }, 0);
+}
+document.addEventListener("pointerup", clearDismissClickSuppression, true);
+document.addEventListener("pointercancel", clearDismissClickSuppression, true);
+document.addEventListener("click", event => {
+  if (!suppressNextDismissClick) return;
+  suppressNextDismissClick = false;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || openPlayerPlaysIndex === null) return;
+  const triggerIndex = openPlayerPlaysIndex;
+  closePlayerPlays();
+  $("player-scores")?.querySelector(`.player-score[data-player-index="${triggerIndex}"]`)?.focus();
+});
+
 function render() {
   renderHome();
   renderGames();
@@ -838,7 +985,10 @@ function render() {
   $("online-board-retry").hidden = !onlineGame || !onlineBoardError;
   if ($("reveal-rack")) $("reveal-rack").disabled = Boolean(onlineGame && (onlineBoardLoading || onlineBoardError));
   if (needsHandoff) $("move-preview").textContent = "";
-  if (!state) return;
+  if (!state) {
+    closePlayerPlays();
+    return;
+  }
   const current = state.players[state.currentPlayer];
   $("board-heading").textContent = `${state.players[0].name} & ${state.players[1].name}`;
   $("game-subtitle").textContent = state.over ? "A little word time, well spent." : `Turn ${state.turn} · ${current.name}’s word time`;
@@ -846,19 +996,30 @@ function render() {
   if ($("handoff-description")) $("handoff-description").textContent = onlineGame ? "Only completed turns are sent; unplayed placements stay here." : "Your letters stay hidden until you’re ready.";
   if ($("reveal-rack")) $("reveal-rack").textContent = "Show my letters";
   renderBagCount();
-  if (needsHandoff) return;
+  if (needsHandoff) {
+    closePlayerPlays();
+    return;
+  }
   $("player-scores").replaceChildren();
   const you = localPlayerIndex();
   const scoreKey = boardMotionKey();
+  if (openPlayerPlaysIndex !== null && openPlayerPlaysGameKey !== scoreKey) closePlayerPlays();
   const previousScores = scoreMemory?.key === scoreKey ? scoreMemory : null;
   const scoreGains = previousScores?.gains ?? {};
   const scoredAt = performance.now();
   scoreMemory = { key: scoreKey, scores: state.players.map(player => player.score), gains: scoreGains };
   state.players.forEach((player, index) => {
     const isCurrent = index === state.currentPlayer && !state.over;
-    const card = document.createElement("div");
-    card.className = `player-score ${index === you ? "you" : "opponent"}${isCurrent ? " current" : ""}`;
+    const isOpen = openPlayerPlaysIndex === index;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.dataset.playerIndex = String(index);
+    card.className = `player-score ${index === you ? "you" : "opponent"}${isCurrent ? " current" : ""}${isOpen ? " plays-open" : ""}`;
     if (isCurrent) card.setAttribute("aria-current", "true");
+    card.setAttribute("aria-haspopup", "true");
+    card.setAttribute("aria-controls", "player-plays-popover");
+    card.setAttribute("aria-expanded", String(isOpen));
+    card.addEventListener("click", () => togglePlayerPlays(index));
     const name = document.createElement("span");
     name.className = "player-name";
     name.textContent = player.name;
@@ -878,7 +1039,7 @@ function render() {
     const turnNote = state.over ? (onlineGame && onlineGame.status !== "finished" ? "Unconfirmed score" : "Final score")
       : isCurrent ? (onlineGame && !onlineIsTurn() ? "Their turn" : "Your turn") : "";
     const lastPlayNote = player.lastPlay ? `Last play: ${player.lastPlay.words.join(" + ")} for ${player.lastPlay.score} points.` : "";
-    card.title = [turnNote, lastPlayNote].filter(Boolean).join(" · ");
+    card.title = [turnNote, lastPlayNote, "View past plays"].filter(Boolean).join(" · ");
     const score = document.createElement("strong");
     score.textContent = player.score;
     card.append(avatarFor(player.name), name, score, lastPlay);
@@ -896,6 +1057,7 @@ function render() {
     }
     $("player-scores").append(card);
   });
+  if (openPlayerPlaysIndex !== null) renderPlayerPlaysPopover();
   $("rack-section").hidden = state.over || Boolean(onlineGame && (locked || onlineBoardLoading || onlineBoardError));
   if (state.over) {
     const [a, b] = state.players;
@@ -1661,9 +1823,17 @@ $("undo-letter").addEventListener("click", () => {
   recallTile(tile, tileMotionFrom($("board").querySelector(`[data-index="${tile.index}"]`)));
 });
 function commit(nextState, drawnCount = 0, playedIndices = []) {
-  pendingDraws[state.currentPlayer] = drawnCount;
+  const actingPlayer = state.currentPlayer;
+  const turnNumber = state.turn;
+  pendingDraws[actingPlayer] = drawnCount;
   state = nextState;
   const boardId = selectedGameId ?? "local";
+  if (playedIndices.length && nextState.players[actingPlayer]?.lastPlay) {
+    const history = localPlayHistory.get(boardId) ?? [[], []];
+    const play = nextState.players[actingPlayer].lastPlay;
+    history[actingPlayer].push({ turn: turnNumber, words: [...play.words], score: play.score });
+    localPlayHistory.set(boardId, history);
+  }
   localLastPlay = playedIndices.length
     ? { boardId, key: `${boardId}:${nextState.turn}`, indices: [...playedIndices].sort((a, b) => a - b) }
     : null;
