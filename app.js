@@ -501,6 +501,13 @@ function showScreen(name, navigationMode = "push") {
     lastPlayCalloutKey = null;
     boardLastPlayReveal = null;
   }
+  if (activeScreen === "games" && name !== "games") {
+    // One-shot notices (like the resignation confirmation) should not linger
+    // after the user navigates away from Your games.
+    onlineNotice = "";
+    onlineListKey = "";
+    scheduleOnlineGames();
+  }
   activeScreen = name;
   $("screen-back").hidden = name === "home" || name === "onboarding";
   document.body.classList.toggle("board-screen", name === "board");
@@ -2388,9 +2395,13 @@ $("resign-confirm").addEventListener("click", async () => {
   scheduleOnlineGames();
   try {
     const result = await target.service.resign(target.id, { expectedHead: target.head });
-    onlineNotice = messageSent(result.item)
-      ? `You resigned. ${target.name} has been told they won.`
-      : "Resignation saved but not sent yet. Reconnect and use Retry on the game.";
+    // showScreen clears one-shot notices when the user navigates away from
+    // Your games; don't resurrect one after the request completes.
+    if (activeScreen === "games") {
+      onlineNotice = messageSent(result.item)
+        ? `You resigned. ${target.name} has been told they won.`
+        : "Resignation saved but not sent yet. Reconnect and use Retry on the game.";
+    }
     if (resignTarget === target) $("resign-dialog").close();
   } catch (error) {
     if (resignTarget === target) {
@@ -2655,7 +2666,7 @@ async function renderOnlineGames(version) {
     updateOnlineFriendInfo();
     const key = JSON.stringify({ games: result.games, friends, busy: [...onlineBusy],
       seen: [...readSeenResults(service.friends.owner)],
-      gameUnread: [...gameUnread.entries()] });
+      gameUnread: [...gameUnread.entries()], notice: onlineNotice });
     if (key !== onlineListKey) {
       onlineListKey = key;
       const owner = service.friends.owner;

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node deploy/build.mjs",
-    "test": "node --test board-interaction.test.mjs engine.test.mjs sw.test.mjs notifications.test.mjs dictionary.test.mjs relay-check.test.mjs relay-ephemeral-check.test.mjs pairing.test.mjs identity.test.mjs messaging.test.mjs chat.test.mjs inbox.test.mjs outbox.test.mjs relay-session.test.mjs social.test.mjs friend-service.test.mjs turns.test.mjs game-history.test.mjs game-service.test.mjs stats.test.mjs stats-store.test.mjs backup.test.mjs account-session.test.mjs",
+    "test": "node --test board-interaction.test.mjs engine.test.mjs sw.test.mjs notifications.test.mjs dictionary.test.mjs relay-check.test.mjs relay-ephemeral-check.test.mjs pairing.test.mjs identity.test.mjs messaging.test.mjs chat.test.mjs inbox.test.mjs outbox.test.mjs relay-session.test.mjs social.test.mjs friend-service.test.mjs turns.test.mjs game-history.test.mjs game-service.test.mjs stats.test.mjs stats-store.test.mjs backup.test.mjs account-session.test.mjs resignation-notice.test.mjs",
     "check:ephemeral-relays": "node relay-ephemeral-check.mjs"
   },
   "dependencies": {
