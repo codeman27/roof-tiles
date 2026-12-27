@@ -10,6 +10,8 @@ const MESSAGE_TYPES = new Set([
 ]);
 const OPEN_CACHE_LIMIT = 4096;
 const openMessageCache = new Map();
+const canAddressGroup = (type, body) => ["game-request", "game-response", "turn", "resign"].includes(type)
+  || (type === "chat" && body?.scope === "game");
 
 export function privateKeyBytes(value) {
   if (typeof value !== "string" || !PUBLIC_KEY.test(value)) throw new Error("Invalid account key.");
@@ -19,21 +21,31 @@ export function privateKeyBytes(value) {
 export function createMessage(secret, recipient, type, body) {
   if (!(secret instanceof Uint8Array) || secret.length !== 32) throw new Error("Invalid account key.");
   const sender = getPublicKey(secret);
-  if (!PUBLIC_KEY.test(recipient) || recipient === sender) throw new Error("Choose a different player.");
+  const recipients = Array.isArray(recipient) ? [...new Set(recipient)] : [recipient];
+  if (recipients.length < 1 || recipients.length > 3 || recipients.some(key => !PUBLIC_KEY.test(key) || key === sender)
+    || (Array.isArray(recipient) && recipients.length !== recipient.length)
+    || (recipients.length > 1 && !canAddressGroup(type, body))) {
+    throw new Error("Choose one to three different players.");
+  }
   if (!MESSAGE_TYPES.has(type) || !body || typeof body !== "object" || Array.isArray(body)) {
     throw new Error("Invalid message.");
   }
   const nonce = new Uint8Array(16);
   crypto.getRandomValues(nonce);
   const content = JSON.stringify({
-    app: APP_TAG, version: 1, type, recipient,
+    app: APP_TAG, version: 1, type, recipient: recipients[0],
+    ...(recipients.length > 1 ? { recipients } : {}),
     nonce: Array.from(nonce, byte => byte.toString(16).padStart(2, "0")).join(""),
     body
   });
   if (new TextEncoder().encode(content).length > MAX_CONTENT) throw new Error("Message is too large.");
-  const rumor = createRumor({ kind: RUMOR_KIND, tags: [["p", recipient], ["t", APP_TAG]], content }, secret);
+  const rumor = createRumor({ kind: RUMOR_KIND, tags: [...recipients.map(key => ["p", key]), ["t", APP_TAG]], content }, secret);
   const wrap = target => createWrap(createSeal(rumor, secret, target), target);
-  return { id: rumor.id, recipient, wrappers: { recipient: wrap(recipient), sender: wrap(sender) } };
+  const recipientEvents = recipients.map(wrap);
+  return {
+    id: rumor.id, recipient: recipients[0], recipients,
+    wrappers: { recipient: recipientEvents[0], recipientEvents, sender: wrap(sender) }
+  };
 }
 
 export function openMessage(event, secret) {
@@ -65,16 +77,26 @@ export function openMessage(event, secret) {
   }
   const payload = JSON.parse(rumor.content);
   const recipients = rumor.tags.filter(tag => Array.isArray(tag) && tag[0] === "p");
+  const targets = payload?.recipients ?? [payload?.recipient];
   if (!payload || payload.app !== APP_TAG || payload.version !== 1
     || !MESSAGE_TYPES.has(payload.type) || !PUBLIC_KEY.test(payload.recipient)
     || !/^[0-9a-f]{32}$/.test(payload.nonce)
     || !payload.body || typeof payload.body !== "object" || Array.isArray(payload.body)
-    || recipients.length !== 1 || recipients[0][1] !== payload.recipient
-    || (ownKey !== payload.recipient && ownKey !== rumor.pubkey)
+    || !Array.isArray(targets) || targets.length < 1 || targets.length > 3
+    || new Set(targets).size !== targets.length || targets.some(key => !PUBLIC_KEY.test(key) || key === rumor.pubkey)
+    || targets[0] !== payload.recipient
+    || (targets.length > 1 && !canAddressGroup(payload.type, payload.body))
+    || recipients.length !== targets.length
+    || new Set(recipients.map(tag => tag[1])).size !== targets.length
+    || targets.some(key => !recipients.some(tag => tag[1] === key))
+    || (ownKey !== rumor.pubkey && !targets.includes(ownKey))
     || payload.recipient === rumor.pubkey) {
     throw new Error("Invalid message contents.");
   }
-  const message = { id: rumor.id, author: rumor.pubkey, recipient: payload.recipient, type: payload.type, body: payload.body };
+  const message = {
+    id: rumor.id, author: rumor.pubkey, recipient: payload.recipient,
+    recipients: targets, type: payload.type, body: payload.body
+  };
   if (cacheKey) {
     if (openMessageCache.size >= OPEN_CACHE_LIMIT) {
       openMessageCache.delete(openMessageCache.keys().next().value);

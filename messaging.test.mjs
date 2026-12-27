@@ -18,6 +18,20 @@ test("recipient and sender recovery copies contain the same authenticated logica
   assert.throws(() => openMessage(message.wrappers.recipient, alice), /Invalid encrypted message/);
 });
 
+test("group messages keep one logical ID while giving each player a private wrapper", () => {
+  const alice = generateSecretKey();
+  const players = [generateSecretKey(), generateSecretKey(), generateSecretKey()];
+  const recipients = players.map(getPublicKey);
+  const message = createMessage(alice, recipients, "turn", { gameId: "game" });
+  assert.equal(new Set(message.wrappers.recipientEvents.map(event => event.id)).size, recipients.length);
+  for (const [index, secret] of players.entries()) {
+    const received = openMessage(message.wrappers.recipientEvents[index], secret);
+    assert.equal(received.id, message.id);
+    assert.deepEqual(received.recipients, recipients);
+  }
+  assert.throws(() => createMessage(alice, recipients, "chat", { text: "hi" }), /one to three/);
+});
+
 test("rejects forged wrappers, forged rumor ids and invalid recipients", () => {
   const alice = generateSecretKey();
   const bob = generateSecretKey();

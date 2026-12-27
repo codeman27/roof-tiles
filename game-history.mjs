@@ -4,19 +4,46 @@ export const DICTIONARY_HASH = "f92fa576bcaeee0368fe7212d05e1998543ee898999db200
 const KEY = /^[0-9a-f]{64}$/;
 const GAME_ID = /^[0-9a-f]{32}$/;
 
+function addressedToOtherPlayers(message, players) {
+  const recipients = message.recipients ?? [message.recipient];
+  const expected = players.filter(key => key !== message.author);
+  return recipients.length === expected.length && expected.every(key => recipients.includes(key));
+}
+
 export async function hashDictionary(text) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function makeGameRequest(ownName, friendName) {
+export async function makeGameRequest(ownName, ...friendNames) {
+  const names = Array.isArray(ownName) ? ownName : [ownName, ...friendNames];
+  if (names.length < 2 || names.length > 4) throw new Error("Choose one to three friends for a game.");
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
+  const sayings = [
+    `${names[0]} would like to have a word with you`,
+    "Let’s tile one on!",
+    "Hope you’re feeling word-erful.",
+    "This could be a real letter-opener.",
+    "Ready to spell it like it is?",
+    "We’re about to have a tile of fun.",
+    "No need to take it for granite—just bring your best words.",
+    "Let’s make some cross words."
+  ];
+  const random = new Uint32Array(sayings.length);
+  crypto.getRandomValues(random);
+  const extraCount = random[0] % 4;
+  const extras = sayings.slice(1);
+  for (let index = extras.length - 1; index > 0; index--) {
+    const other = random[extras.length - index] % (index + 1);
+    [extras[index], extras[other]] = [extras[other], extras[index]];
+  }
   return {
     gameId: Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join(""),
     rules: RULES_VERSION,
     dictionary: DICTIONARY_HASH,
-    initial: await createInitialGame([ownName, friendName])
+    initial: await createInitialGame(names),
+    sayings: [sayings[0], ...extras.slice(0, extraCount)]
   };
 }
 
@@ -27,7 +54,8 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
   const unique = new Map();
   for (const message of messages) {
     if (!message || !KEY.test(message.id) || !KEY.test(message.author) || !KEY.test(message.recipient)
-      || message.author === message.recipient || (message.author !== owner && message.recipient !== owner)) continue;
+      || message.author === message.recipient
+      || (message.author !== owner && !(message.recipients ?? [message.recipient]).includes(owner))) continue;
     if (!unique.has(message.id)) unique.set(message.id, message);
   }
   const all = [...unique.values()];
@@ -37,10 +65,13 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
   const games = [];
   for (const request of requests) {
     const body = request.body;
-    const peer = request.author === owner ? request.recipient : request.author;
+    const players = [request.author, ...(request.recipients ?? [request.recipient])];
+    const peers = players.filter(key => key !== owner);
+    const peer = peers[0];
     const game = {
-      id: body.gameId, requestId: request.id, peer, players: [request.author, request.recipient],
-      status: "pending", state: null, initialState: null, acceptanceId: null, head: null, turns: [], issue: ""
+      id: body.gameId, requestId: request.id, peer, players,
+      status: "pending", state: null, initialState: null, acceptanceId: null, head: null,
+      turns: [], responses: [], sayings: body.sayings, canRespond: false, issue: ""
     };
     games.push(game);
     if (gameCounts.get(body.gameId) > 1) {
@@ -48,9 +79,23 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       game.issue = "Multiple invitations use this game ID.";
       continue;
     }
-    if (!friendKeys.has(peer)) {
+    if (players.length < 2 || players.length > 4 || new Set(players).size !== players.length
+      || players.some(key => !KEY.test(key)) || !players.includes(owner)) {
+      game.status = "invalid";
+      game.issue = "The invitation has an invalid player list.";
+      continue;
+    }
+    if ((request.author === owner && peers.some(key => !friendKeys.has(key)))
+      || (request.author !== owner && !friendKeys.has(request.author))) {
       game.status = "incomplete";
       game.issue = "This game’s friendship is missing or unconfirmed.";
+      continue;
+    }
+    if (body.sayings !== undefined && (!Array.isArray(body.sayings) || body.sayings.length < 1 || body.sayings.length > 4
+      || !body.sayings.every(saying => typeof saying === "string" && saying.length > 0 && saying.length <= 120)
+      || body.sayings[0] !== `${body.initial?.names?.[0]} would like to have a word with you`)) {
+      game.status = "invalid";
+      game.issue = "This invitation has invalid game sayings.";
       continue;
     }
     if (body.rules !== RULES_VERSION || body.dictionary !== DICTIONARY_HASH || dictionaryHash !== DICTIONARY_HASH) {
@@ -66,6 +111,9 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
     try {
       game.state = await verifyInitialGame(body.initial);
       game.initialState = game.state;
+      if (game.state.players.length !== players.length) {
+        throw new Error("The initial board does not match the invited players.");
+      }
     } catch (error) {
       game.status = "invalid";
       game.issue = `Invalid initial game: ${error.message}`;
@@ -73,40 +121,49 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
     }
     if (request.author === owner && delivery.get(request.id) !== "sent") {
       game.status = "not-sent";
-      game.issue = "The invitation has not been confirmed by both recipients.";
+      game.issue = "The invitation has not been confirmed by every invitee.";
       continue;
     }
     const responses = all.filter(message => message.type === "game-response"
-      && message.author === request.recipient && message.recipient === request.author
+      && players.includes(message.author) && message.author !== request.author
       && message.body?.requestId === request.id && message.body?.gameId === game.id
-      && message.body?.initialHash === body.initial.hash && ["accept", "decline"].includes(message.body?.decision));
-    if (responses.length > 1) {
-      game.status = "conflict";
-      game.issue = "This invitation has multiple responses.";
-      continue;
+      && message.body?.initialHash === body.initial.hash && ["accept", "decline"].includes(message.body?.decision)
+      && addressedToOtherPlayers(message, players));
+    const byPlayer = new Map();
+    for (const response of responses) {
+      const entries = byPlayer.get(response.author) ?? [];
+      entries.push(response);
+      byPlayer.set(response.author, entries);
     }
-    const response = responses[0];
-    if (!response) continue;
-    if (response.author === owner && delivery.get(response.id) !== "sent") {
+    game.responses = responses.map(response => ({ id: response.id, author: response.author, decision: response.body.decision }));
+    game.canRespond = request.author !== owner && !byPlayer.has(owner);
+    if (responses.some(response => response.author === owner && delivery.get(response.id) !== "sent")) {
       game.status = "not-sent";
-      game.issue = "The response has not been confirmed by both recipients.";
+      game.issue = "The response has not been confirmed by every player.";
       continue;
     }
-    if (response.body.decision === "decline") {
+    if ([...byPlayer.values()].some(entries => entries.length > 1)) {
+      game.status = "conflict";
+      game.issue = "A player has responded to this invitation more than once.";
+      continue;
+    }
+    if (responses.some(response => response.body.decision === "decline")) {
       game.status = "declined";
       continue;
     }
-    game.head = response.id;
-    game.acceptanceId = response.id;
+    const expectedAccepts = players.length - 1;
+    if (responses.length < expectedAccepts) continue;
+    game.head = responses.map(response => response.id).sort().at(-1);
+    game.acceptanceId = game.head;
     game.status = "active";
     const pending = all.filter(message => message.type === "turn"
       && message.body?.gameId === game.id && message.body?.requestId === request.id
       && message.body?.rules === RULES_VERSION && message.body?.dictionary === DICTIONARY_HASH
-      && game.players.includes(message.author) && game.players.includes(message.recipient));
+      && game.players.includes(message.author) && addressedToOtherPlayers(message, game.players));
     const resignations = all.filter(message => message.type === "resign"
       && message.body?.gameId === game.id && message.body?.requestId === request.id
       && message.body?.rules === RULES_VERSION && message.body?.dictionary === DICTIONARY_HASH
-      && game.players.includes(message.author) && game.players.includes(message.recipient));
+      && game.players.includes(message.author) && addressedToOtherPlayers(message, game.players));
     const used = new Set();
     const positions = [{ head: game.head, state: game.state, turns: 0 }];
     while (true) {
@@ -115,7 +172,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       const verified = [];
       for (const turn of candidates) {
         if (turn.author !== game.players[game.state.currentPlayer]
-          || turn.recipient !== game.players[1 - game.state.currentPlayer]
+          || !addressedToOtherPlayers(turn, game.players)
           || turn.body?.turnNumber !== game.state.turn) {
           game.status = "invalid";
           game.issue = "A turn has an unexpected player or number.";
@@ -143,7 +200,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       positions.push({ head: game.head, state: game.state, turns: game.turns.length });
       if (turn.author === owner && delivery.get(turn.id) !== "sent") {
         game.status = "not-sent";
-        game.issue = "Your turn has not been confirmed by both recipients.";
+        game.issue = "Your turn has not been confirmed by every player.";
         break;
       }
       if (game.state.over) {
@@ -163,7 +220,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       const names = players.map(key => position.state.players[game.players.indexOf(key)].name);
       game.resignation = { players, ids: resigning.map(message => message.id).sort() };
       game.state = { ...position.state, over: true,
-        lastMove: players.length > 1 ? "Both players resigned." : `${names[0]} resigned.` };
+        lastMove: players.length > 1 ? "Several players resigned." : `${names[0]} resigned.` };
       game.turns = game.turns.slice(0, position.turns);
       game.head = game.resignation.ids[0];
       game.status = "finished";
@@ -172,7 +229,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       const own = resigning.find(message => message.author === owner);
       if (own && delivery.get(own.id) !== "sent") {
         game.status = "not-sent";
-        game.issue = "Your resignation has not been confirmed by both recipients.";
+        game.issue = "Your resignation has not been confirmed by every player.";
       }
       break;
     }

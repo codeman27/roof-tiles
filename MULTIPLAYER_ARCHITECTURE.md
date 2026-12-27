@@ -1,7 +1,7 @@
 # Online friends multiplayer architecture
 
-Status: **reference**. The app is online-only and provides a friends-only,
-two-player game using Nostr for communication, while keeping Nostr terminology
+Status: **reference**. The app is online-only and provides friends-only,
+two-to-four-player games using Nostr for communication, while keeping Nostr terminology
 out of the normal player experience.
 
 ## Goals and decisions to confirm
@@ -24,7 +24,7 @@ out of the normal player experience.
 
 - [`index.html`](./index.html) and [`app.js`](./app.js) provide online game
   flows, a games list, and Friends.
-- [`engine.mjs`](./engine.mjs) stores the board, both players' racks, and
+- [`engine.mjs`](./engine.mjs) stores the board, each player's rack, and
   the ordered bag together. It validates moves with the bundled dictionary,
   supports pass and exchange, and lets a player use Fresh tiles during a turn.
   Shuffles currently default to `Math.random`.
@@ -49,11 +49,13 @@ local-game feature with a prominent **Your games** card:
 3. Use a Friends view to find a person by their complete friend code, send a
    friend request, and accept or decline incoming requests. Show incoming and
    outgoing pending requests and a clear, copyable **Your friend code**.
-4. To start a game, select an accepted friend, send a game request, and show
-   **Pending acceptance** until that friend accepts. The recipient sees the
-   request and can accept or decline; only an accepted game can begin. Support
-   any number of separate games, including multiple games with the same
-   friend. Each has its own game ID, request, status, board and turn history.
+4. To start a game, select one to three accepted friends and send one game
+   request. Show **Pending acceptance** until every invitee accepts; any
+   decline cancels the game. Each recipient can accept or decline the same
+   invitation, and the game begins only after every acceptance is received.
+   Support any number of separate games, including multiple games with the
+   same friends. Each has its own game ID, request, status, board and turn
+   history.
 
 Players choose a readable name, for example **Robin**. An app-generated numeric
 four-digit suffix forms the friend code, for example **Robin-4821**. Usually
@@ -168,7 +170,7 @@ verified competitive record.
 ### Board and connection states
 
 Remove the pass-the-device handoff for online games. Show the player's own rack
-only in the interface, the other player's name and score, and whose turn it is.
+only in the interface, every player's name and score, and whose turn it is.
 Preserve move previews, word lookup, undo, tile animation, and accessibility
 behaviors. Fresh tiles stays available during the player's turn.
 
@@ -408,9 +410,12 @@ application rumor schema before coding.
 
 For each logical message create one unsigned rumor with a stable computed ID,
 then create a sender-signed kind-13 seal and an independently encrypted,
-signed kind-1059 wrapper for **each recipient**: the friend and the sender
-(for recovery on another device). Publish each wrapper only to its recipient's
-agreed inbox relays. Use fresh wrapper keys and the NIP-59 timestamp guidance.
+signed kind-1059 wrapper for **each recipient**: every game participant and
+the sender (for recovery on another device). Group invitations, acceptances,
+turns and resignations share one rumor ID and payload across all recipients;
+each recipient gets its own wrapper. Publish each wrapper only to its
+recipient's agreed inbox relays. Use fresh wrapper keys and the NIP-59
+timestamp guidance.
 Retries send the exact saved wrapper bytes, not a newly created event. The
 same recipient wrapper can be sent to multiple relays. The rumor ID, not the
 different wrapper IDs, identifies a logical update across copies.
@@ -436,25 +441,23 @@ anonymous or forward-secret. Relay retention is not guaranteed.
    friend entries, and surface declined or undeliverable requests. Persist
    friendship and request history, including encrypted self-copies, so an
    identity backup and retained relay events can recover the list.
-3. A chooses **Start new game**, selects accepted friend B, and sends an
+3. A chooses **Start new game**, selects one to three accepted friends, and sends one
    encrypted game request with a fresh random game ID and initial state,
    participants, player order, rules/dictionary versions and inbox relays.
-   This initial state is generated once and included in the request so B
-   doesn't have to wait for A to come back online after accepting. The game
-   remains **Pending acceptance** and neither player may play yet. If sending
+   This initial state is generated once and included in the request so the
+   invitees don't have to wait for A to come back online after accepting. The
+   game remains **Pending acceptance** and no one may play yet. If sending
    fails, distinguish **Not sent** from a request awaiting acceptance.
-4. B can accept or decline each game request independently. An acceptance
-   references the exact game request and initial-state hash. After saving and
-   sending the acceptance, B enters the game; A starts it on receiving the
-   valid acceptance. The initial state's designated player takes the first
-   turn. If that player is B, B must not submit a turn until acceptance has
-   been accepted by A's inbox relay and B's recovery relay. The acceptance
-   is the parent for the first turn, so an early or reordered turn waits for
-   the missing acceptance rather than starting an unaccepted game.
+4. Each invitee can accept or decline the shared request. An acceptance
+   references the exact game request and initial-state hash and is delivered
+   to all other participants. The game begins only after every invitee has
+   accepted. The initial state's designated player takes the first turn.
+   Turns use one shared logical ID and are delivered to all other players, so
+   every client advances from the same verified history head.
 5. Each request and acceptance has a stable logical ID and separate sender
    recovery copy. Persist outboxes before sending, retry the same wrappers,
    and make duplicate, declined and out-of-order messages idempotent.
-   Use separate IDs for separate games even between the same two players.
+   Use separate IDs for separate games even between the same group of players.
    Validate relay hints as untrusted `wss:` URLs, limit their number and prompt
    before connecting to nonapproved hosts. Requests do not expire automatically
    by default. Specify cancellation and its race with acceptance before
@@ -580,14 +583,15 @@ configurable and versioned.
 
 ### Write budget
 
-One completed turn produces one logical update, normally **two persistent
-wrapper events** (friend and sender), each replicated to the recipient's
-chosen relays. For example, two relays per recipient means up to four initial
-event publications, plus retries or relay authentication. This is not one
-physical network write. Tile movement, previews, redraws and animation cause
-zero gameplay publications. Friend requests, game requests and their
-acceptances or declines, device linking, conflict resolution, and
-identity/relay setup are separate exceptions.
+One completed turn produces one logical update and one wrapper event for each
+other player plus the sender's recovery copy. A four-player game therefore
+uses four wrapper events, each replicated to its recipient's chosen relays;
+with two relays per recipient, that is up to eight initial event publications,
+plus retries or relay authentication. This is not one physical network write.
+Tile movement, previews, redraws and animation cause zero gameplay
+publications. Friend requests, game requests and their acceptances or declines,
+group chat, device linking, conflict resolution, and identity/relay setup are
+separate exceptions.
 
 ## Existing games and rollout
 

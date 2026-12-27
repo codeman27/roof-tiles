@@ -80,6 +80,20 @@ test("deriveChats keeps friend threads and per-game threads completely separate"
   assert.equal(chats.friends.has(carol), false);
 });
 
+test("game chat broadcasts to all verified participants, including non-friends", () => {
+  const secrets = [generateSecretKey(), generateSecretKey(), generateSecretKey()];
+  const players = secrets.map(getPublicKey);
+  const gameId = "a".repeat(32);
+  const message = createMessage(secrets[0], players.slice(1), "chat",
+    makeChatBody("A word to everyone", { gameId, sentAt: 3000 }));
+  const incoming = openMessage(message.wrappers.recipientEvents[1], secrets[2]);
+  const chats = deriveChats([incoming], players[2], new Set([players[0]]),
+    new Map([[gameId, players]]));
+  assert.deepEqual(chats.games.get(gameId).map(entry => [entry.text, entry.peer]), [
+    ["A word to everyone", players[0]]
+  ]);
+});
+
 test("unread counts track friend and game threads independently and survive clock skew", () => {
   const storage = memoryStorage();
   const alice = getPublicKey(generateSecretKey());

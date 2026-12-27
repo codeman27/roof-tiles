@@ -41,12 +41,9 @@ export function deriveChats(messages, owner, acceptedFriends, validGames = new M
     if (!message || message.type !== "chat"
       || !KEY.test(message.id) || !KEY.test(message.author) || !KEY.test(message.recipient)
       || message.author === message.recipient
-      || (message.author !== owner && message.recipient !== owner)
+      || (message.author !== owner && !(message.recipients ?? [message.recipient]).includes(owner))
       || seen.has(message.id)) continue;
     seen.add(message.id);
-
-    const peer = message.author === owner ? message.recipient : message.author;
-    if (!acceptedFriends.has(peer)) continue;
 
     const body = message.body;
     if (!body || typeof body !== "object" || Array.isArray(body)) continue;
@@ -60,6 +57,7 @@ export function deriveChats(messages, owner, acceptedFriends, validGames = new M
     }
 
     const outgoing = message.author === owner;
+    const peer = outgoing ? message.recipient : message.author;
     const status = outgoing ? (delivery.get(message.id) ?? "unknown") : null;
     const entry = {
       id: message.id,
@@ -75,10 +73,20 @@ export function deriveChats(messages, owner, acceptedFriends, validGames = new M
     };
 
     if (body.scope === "friend" && body.gameId === undefined) {
+      if (!acceptedFriends.has(peer)) continue;
       if (!friends.has(peer)) friends.set(peer, []);
       friends.get(peer).push(entry);
-    } else if (body.scope === "game" && typeof body.gameId === "string" && GAME_ID.test(body.gameId)
-      && validGames.get(body.gameId) === peer) {
+    } else if (body.scope === "game" && typeof body.gameId === "string" && GAME_ID.test(body.gameId)) {
+      const participants = validGames.get(body.gameId);
+      if (Array.isArray(participants)) {
+        const recipients = message.recipients ?? [message.recipient];
+        const expected = participants.filter(key => key !== message.author);
+        if (!participants.includes(owner) || !participants.includes(message.author)
+          || recipients.length !== expected.length || expected.some(key => !recipients.includes(key))) continue;
+        entry.peer = outgoing ? participants.find(key => key !== owner) : message.author;
+      } else if (participants !== peer) {
+        continue;
+      }
       if (!games.has(body.gameId)) games.set(body.gameId, []);
       games.get(body.gameId).push(entry);
     }

@@ -568,6 +568,15 @@ dialog .definition-credit { font-size: 13px; }
 .player-score.opponent .player-name { grid-column: 2; grid-row: 1; text-align: right; }
 .player-score.opponent strong { grid-column: 1; grid-row: 1; }
 .player-score.opponent .score-gain { right: auto; left: 10px; }
+.player-scores.many { grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.player-score.many-player { grid-column: auto; grid-row: auto; grid-template-columns: 28px minmax(0, 1fr) auto; padding: 4px 7px 4px 5px; }
+.player-score.many-player .avatar { grid-column: auto; grid-row: auto; }
+.player-score.many-player .player-name { grid-column: auto; grid-row: auto; text-align: left; }
+.player-score.many-player strong { grid-column: auto; grid-row: auto; }
+.player-score.many-player .player-last-play { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; }
+.player-score.many-player.opponent .player-name { text-align: left; }
+.player-score.many-player.opponent .player-last-play { justify-content: flex-start; }
+.score-banner:has(.player-scores.many) .bag-pill { grid-column: 2; grid-row: 2; }
 .player-score .avatar { width: 28px; height: 28px; font-size: 14px; background: var(--sage); color: var(--ink); box-shadow: none; transition: box-shadow .45s var(--ease-out); }
 .player-score.you .avatar { background: linear-gradient(155deg, #d4693f, #b44c27); color: #fff3e2; }
 .player-score.current { border-color: rgb(255 214 150 / .42); background: rgb(255 214 150 / .13); box-shadow: 0 0 24px -6px rgb(255 190 110 / .5); }

@@ -58,16 +58,16 @@ function shuffle(bag, random) {
 }
 
 export function createGame(names = ["Sam", "Rose"], random = Math.random) {
-  if (!Array.isArray(names) || names.length !== 2 || names.some(name =>
+  if (!Array.isArray(names) || names.length < 2 || names.length > 4 || names.some(name =>
     typeof name !== "string" || !name.trim() || name.trim().length > 24)) {
-    throw new Error("Choose two player names, each between 1 and 24 characters.");
+    throw new Error("Choose between two and four player names, each between 1 and 24 characters.");
   }
   const bag = shuffle(Object.entries(COUNTS).flatMap(([letter, count]) => Array(count).fill(letter)), random);
   return {
     board: Array(BOARD_SIZE * BOARD_SIZE).fill(null),
     players: names.map(name => ({ name: name.trim(), score: 0, rack: bag.splice(-7) })),
     currentPlayer: 0, bag, scorelessTurns: 0, over: false, turn: 1,
-    freshTilesRemaining: [FRESH_TILES_PER_GAME, FRESH_TILES_PER_GAME],
+    freshTilesRemaining: names.map(() => FRESH_TILES_PER_GAME),
     lastMove: `${names[0].trim()} starts. Place a word across the center star.`
   };
 }
@@ -175,12 +175,15 @@ export function evaluateMove(state, placements, dictionary) {
 
 function finishTurn(state, actingPlayer) {
   if (state.bag.length === 0 && state.players[actingPlayer].rack.length === 0) {
-    const remaining = rackValue(state.players[1 - actingPlayer].rack);
+    const remaining = state.players.reduce((sum, player, index) =>
+      sum + (index === actingPlayer ? 0 : rackValue(player.rack)), 0);
     state.players[actingPlayer].score += remaining;
-    state.players[1 - actingPlayer].score -= remaining;
+    state.players.forEach((player, index) => {
+      if (index !== actingPlayer) player.score -= rackValue(player.rack);
+    });
     state.over = true;
     state.lastMove += " Bag and rack empty; final letter adjustments applied.";
-  } else if (state.scorelessTurns >= 6) {
+  } else if (state.scorelessTurns >= state.players.length * 3) {
     state.players.forEach(player => { player.score -= rackValue(player.rack); });
     state.over = true;
     state.lastMove += " Six turns without points; remaining letter values deducted.";
@@ -192,7 +195,8 @@ function nextTurn(state) {
   return {
     ...state,
     players: state.players.map(player => ({ ...player, rack: [...player.rack] })),
-    bag: [...state.bag], currentPlayer: 1 - state.currentPlayer, turn: state.turn + 1, freshTilesUsed: false,
+    bag: [...state.bag], currentPlayer: (state.currentPlayer + 1) % state.players.length,
+    turn: state.turn + 1, freshTilesUsed: false,
     freshTilesRemaining: state.players.map((_, index) => getFreshTilesRemaining(state, index))
   };
 }
@@ -257,15 +261,15 @@ export function exchangeTiles(state, rackIndices, random = Math.random) {
 
 export function isValidState(state) {
   if (!state || typeof state !== "object" || !Array.isArray(state.board) || ![121, BOARD_SIZE * BOARD_SIZE].includes(state.board.length)) return false;
-  if (!Array.isArray(state.players) || state.players.length !== 2 || !Array.isArray(state.bag)) return false;
-  if (state.currentPlayer !== 0 && state.currentPlayer !== 1) return false;
+  if (!Array.isArray(state.players) || state.players.length < 2 || state.players.length > 4 || !Array.isArray(state.bag)) return false;
+  if (!Number.isInteger(state.currentPlayer) || state.currentPlayer < 0 || state.currentPlayer >= state.players.length) return false;
   if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;
   if (state.freshTilesUsed !== undefined && typeof state.freshTilesUsed !== "boolean") return false;
   if (state.freshTilesRemaining !== undefined && (!Array.isArray(state.freshTilesRemaining)
-    || state.freshTilesRemaining.length !== 2
+    || state.freshTilesRemaining.length !== state.players.length
     || !state.freshTilesRemaining.every(count => Number.isInteger(count) && count >= 0 && count <= FRESH_TILES_PER_GAME)
     || (state.freshTilesUsed && state.freshTilesRemaining[state.currentPlayer] === FRESH_TILES_PER_GAME))) return false;
-  if (!Number.isInteger(state.scorelessTurns) || state.scorelessTurns < 0 || state.scorelessTurns > 6) return false;
+  if (!Number.isInteger(state.scorelessTurns) || state.scorelessTurns < 0 || state.scorelessTurns > state.players.length * 3) return false;
   if (typeof state.lastMove !== "string" || state.lastMove.length > 1000) return false;
   const counts = Object.fromEntries(Object.keys(COUNTS).map(letter => [letter, 0]));
   for (const tile of state.board) {
@@ -288,6 +292,6 @@ export function isValidState(state) {
   if (state.bag.length > 100 || !state.bag.every(isTile)) return false;
   for (const tile of state.bag) counts[tile]++;
   if (Object.entries(COUNTS).some(([letter, count]) => counts[letter] !== count)) return false;
-  const ended = state.scorelessTurns === 6 || (state.bag.length === 0 && state.players.some(player => player.rack.length === 0));
+  const ended = state.scorelessTurns === state.players.length * 3 || (state.bag.length === 0 && state.players.some(player => player.rack.length === 0));
   return state.over === ended;
 }

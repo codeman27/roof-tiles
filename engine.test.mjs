@@ -52,6 +52,40 @@ test("initial state, inventory, and saved-state validation survive real moves", 
   assert.equal(isValidState(null), false);
 });
 
+test("games support two to four players with round-robin turns and a three-round scoreless limit", () => {
+  for (const count of [2, 3, 4]) {
+    let state = createGame(Array.from({ length: count }, (_, index) => `Player ${index + 1}`), () => .5);
+    assert.equal(state.players.length, count);
+    assert.equal(state.freshTilesRemaining.length, count);
+    for (let turn = 0; turn < count * 3; turn++) {
+      assert.equal(state.currentPlayer, turn % count);
+      if (turn < count * 3 - 1) {
+        state = passTurn(state);
+        assert.equal(state.over, false);
+      }
+    }
+    state = passTurn(state);
+    assert.equal(state.over, true);
+    assert.equal(isValidState(state), true);
+  }
+  for (const names of [["Solo"], Array(5).fill("Player")]) {
+    assert.throws(() => createGame(names), /two and four/);
+  }
+});
+
+test("rack-out adjustments transfer every opponent's remaining tile value", () => {
+  const state = createGame(["Sam", "Rose", "Kai", "Lee"], () => .5);
+  state.players[0].rack = ["C", "A", "T"];
+  state.players[1].rack = ["Z"];
+  state.players[2].rack = ["E"];
+  state.players[3].rack = ["S"];
+  state.bag = [];
+  const ended = playMove(state, opening, dictionary);
+  assert.equal(ended.over, true);
+  assert.equal(ended.players[0].score, 22);
+  assert.deepEqual(ended.players.slice(1).map(player => player.score), [-10, -1, -1]);
+});
+
 test("first word covers the center, scores double, and commits without mutation", () => {
   const state = fixture();
   const before = JSON.stringify(state);

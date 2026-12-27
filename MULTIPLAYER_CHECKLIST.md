@@ -72,7 +72,8 @@ reload and relay deduplication. Your review is still pending.
 
 ## 5. Game requests
 
-Select an accepted friend, send a game request, and wait for acceptance.
+Select one to three accepted friends, send a game request, and wait for every
+invitee to accept.
 
 The game-request service and test interface are available. An isolated browser
 test with simulated relays covered accepting, declining, retrying an unsent
@@ -194,7 +195,26 @@ test for wrong passwords, replacement confirmation and interrupted recovery.
 - [x] Restore the same backup twice and confirm stats are not duplicated.
 - [x] Confirm missing games and progress after the backup date are explained.
 
-## 12. Final release checks
+## 12. Four-player games and wordplay
+
+Invitations can include up to three friends, with the requester as the fourth
+player. Every invitee must accept before anyone can play. Invitations include
+the required "would like to have a word with you" line and a random number of
+additional puns.
+
+- [ ] Invite one, two, and three friends; confirm all clients show the same
+      player order and game board.
+- [ ] Accept with only some invitees; confirm the game stays pending and no
+      player can take a turn until everyone accepts.
+- [ ] Decline from one invitee; confirm the game never becomes active.
+- [ ] Play turns around a three- and four-player game; confirm every client
+      advances through the same turn history.
+- [ ] Exercise multiplayer resend, resignation, rack-out scoring, scoreless
+      endings, and completed-game statistics with controlled fixtures.
+- [ ] Confirm every request includes the required phrase and a varying count
+      of additional silly sayings.
+
+## 13. Final release checks
 
 - [ ] Test two devices on real mobile networks, including one unavailable relay.
 - [ ] Test install, refresh, reconnect, reduced motion and keyboard navigation.

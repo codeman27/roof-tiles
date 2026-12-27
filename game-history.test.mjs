@@ -29,6 +29,14 @@ test("the pinned dictionary hash matches the game dictionary", async () => {
   assert.equal(await hashDictionary(await readFile(new URL("./data/words.txt", import.meta.url), "utf8")), DICTIONARY_HASH);
 });
 
+test("game requests include the required wordplay and support four players", async () => {
+  const request = await makeGameRequest(["Alice", "Bob", "Cara", "Dev"]);
+  assert.deepEqual(request.initial.names, ["Alice", "Bob", "Cara", "Dev"]);
+  assert.ok(request.sayings.length >= 1 && request.sayings.length <= 4);
+  assert.ok(request.sayings.includes("Alice would like to have a word with you"));
+  await assert.rejects(makeGameRequest(["Alice", "Bob", "Cara", "Dev", "Eve"]), /one to three friends/);
+});
+
 test("games wait for a valid acceptance and keep separate ids for the same friend", async () => {
   const { alice, bob, request, response } = await setup();
   const delivery = new Map([[request.id, "sent"]]);

@@ -3,6 +3,7 @@ import { messageSent, queueMessage, readOutbox } from "./outbox.mjs";
 import { deriveGames, DICTIONARY_HASH, makeGameRequest } from "./game-history.mjs";
 import { createFreshDraft, createTurn, createTurnFromDraft, RULES_VERSION, verifyFreshDraft } from "./turns.mjs";
 import { readDraft, writeDraft } from "./draft-store.mjs";
+import { makeChatBody } from "./chat.mjs";
 
 export class GameService {
   constructor(friends, { dictionary, dictionaryHash, onChange } = {}) {
@@ -24,12 +25,17 @@ export class GameService {
     return { games, incomplete: friends.incomplete, statuses: friends.statuses };
   }
 
-  async requestGame(pubkey) {
+  async requestGame(pubkeys) {
     const item = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
-      const friend = this.friends.state().friends.find(player => player.pubkey === pubkey);
-      if (!friend) throw new Error("Choose an accepted friend.");
-      const body = await makeGameRequest(this.friends.profile.name, friend.name);
-      return queueMessage(this.friends.secret, pubkey, "game-request", body, {
+      const selected = Array.isArray(pubkeys) ? pubkeys : [pubkeys];
+      if (selected.length < 1 || selected.length > 3 || new Set(selected).size !== selected.length) {
+        throw new Error("Choose one to three different friends.");
+      }
+      const friends = this.friends.state().friends;
+      const players = selected.map(pubkey => friends.find(player => player.pubkey === pubkey));
+      if (players.some(player => !player)) throw new Error("Choose accepted friends.");
+      const body = await makeGameRequest([this.friends.profile.name, ...players.map(player => player.name)]);
+      return queueMessage(this.friends.secret, selected, "game-request", body, {
         storage: this.friends.storage, locks: this.friends.locks
       });
     });
@@ -42,11 +48,11 @@ export class GameService {
     const item = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
       const { games } = await this.games();
       const game = games.find(entry => entry.id === id);
-      if (!game || game.status !== "pending" || game.players[1] !== this.friends.owner) {
+      if (!game || game.status !== "pending" || !game.canRespond) {
         throw new Error("That game invitation can’t be answered right now.");
       }
       const request = readMessages(this.friends.secret, this.friends.storage).find(message => message.id === game.requestId);
-      return queueMessage(this.friends.secret, game.peer, "game-response", {
+      return queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner), "game-response", {
         gameId: game.id, requestId: game.requestId, initialHash: request.body.initial.hash, decision
       }, { storage: this.friends.storage, locks: this.friends.locks });
     });
@@ -77,7 +83,7 @@ export class GameService {
       const turn = saved
         ? await createTurnFromDraft(game.state, saved.draft, action, this.dictionary)
         : await createTurn(game.state, action, this.dictionary);
-      return queueMessage(this.friends.secret, game.peer, "turn", {
+      return queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner), "turn", {
         gameId: game.id, requestId: game.requestId, rules: RULES_VERSION, dictionary: DICTIONARY_HASH,
         previousId: game.head, turnNumber: game.state.turn, turn
       }, { storage: this.friends.storage, locks: this.friends.locks });
@@ -97,7 +103,7 @@ export class GameService {
       if (incomplete || !statuses.some(status => status.state === "ready")) {
         throw new Error("Check for game updates before resigning.");
       }
-      return queueMessage(this.friends.secret, game.peer, "resign", {
+      return queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner), "resign", {
         gameId: game.id, requestId: game.requestId, rules: RULES_VERSION, dictionary: DICTIONARY_HASH,
         previousId: game.head, turnNumber: game.state.turn
       }, { storage: this.friends.storage, locks: this.friends.locks });
@@ -112,7 +118,12 @@ export class GameService {
     if (!game || !game.state || !game.head) {
       throw new Error("Messages are available once a game has been accepted.");
     }
-    return this.friends.sendChat(game.peer, text, { gameId: game.id });
+    const item = await queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner),
+      "chat", makeChatBody(text, { gameId: game.id }), {
+        storage: this.friends.storage, locks: this.friends.locks
+      });
+    this.onChange();
+    return this.friends.retry(item.id);
   }
 
   async currentDraft(game) {

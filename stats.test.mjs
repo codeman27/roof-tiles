@@ -58,3 +58,19 @@ test("resignations decide the record regardless of the score", () => {
   assert.deepEqual([stats.overall.wins, stats.overall.losses, stats.overall.ties], [1, 1, 1]);
   assert.throws(() => mergeSummaries([{ ...summary("4", 1, 0), resigned: "maybe" }]), /Invalid/);
 });
+
+test("multiplayer stats compare each opponent separately and rank against the top score", () => {
+  const owner = "b".repeat(64);
+  const lastPeer = "c".repeat(64);
+  const game = {
+    id: "5".repeat(32), status: "finished", players: [owner, peer, lastPeer], turns: [],
+    state: { over: true, players: [{ score: 70 }, { score: 65 }, { score: 80 }] }
+  };
+  const record = summarizeGame(game, owner);
+  assert.equal(record.peer, lastPeer);
+  assert.equal(record.opponentScore, 80);
+  assert.deepEqual(record.opponents, [{ peer, score: 65 }, { peer: lastPeer, score: 80 }]);
+  const stats = aggregateStats([record]);
+  assert.deepEqual([stats.overall.wins, stats.overall.losses, stats.overall.ties], [0, 1, 0]);
+  assert.deepEqual(stats.friends.map(item => item.overall ?? [item.wins, item.losses]), [[1, 0], [0, 1]]);
+});

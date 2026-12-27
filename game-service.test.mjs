@@ -61,6 +61,51 @@ test("accepted friends can start multiple games and play only after acceptance",
   await assert.rejects(alice.games.commitTurn(requests[0].id, { fresh: false, action: "pass" }), /not ready/);
 });
 
+test("four-player invitations wait for every acceptance and share a broadcast turn history", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  const cara = await player("Cara", "9012");
+  const dee = await player("Dee", "3456");
+  for (const [from, to] of [[alice, bob], [alice, cara], [alice, dee]]) {
+    await from.friends.requestFriend(to);
+    await to.friends.respond(to.friends.state().requests[0].id, "accept");
+  }
+
+  await alice.games.requestGame([bob.pubkey, cara.pubkey, dee.pubkey]);
+  const invitation = (await bob.games.games()).games[0];
+  assert.deepEqual(invitation.players, [alice.pubkey, bob.pubkey, cara.pubkey, dee.pubkey]);
+  assert.equal(invitation.sayings[0], "Alice would like to have a word with you");
+  assert.equal(invitation.canRespond, true);
+  await bob.games.respondGame(invitation.id, "accept");
+  assert.equal((await alice.games.games()).games[0].status, "pending");
+  const caraInvitation = (await cara.games.games()).games[0];
+  assert.equal(caraInvitation.status, "pending");
+  assert.equal(caraInvitation.canRespond, true);
+  await cara.games.respondGame(invitation.id, "accept");
+  assert.equal((await alice.games.games()).games[0].status, "pending");
+  await dee.games.respondGame(invitation.id, "accept");
+
+  const activeGames = await Promise.all([alice, bob, cara, dee].map(async person =>
+    (await person.games.games()).games[0]));
+  assert.ok(activeGames.every(game => game.status === "active"));
+  assert.equal(new Set(activeGames.map(game => game.head)).size, 1);
+  assert.deepEqual(activeGames[0].state.players.map(item => item.name), ["Alice", "Bob", "Cara", "Dee"]);
+
+  const firstHead = activeGames[0].head;
+  await alice.games.commitTurn(invitation.id, { fresh: false, action: "pass" }, { expectedHead: firstHead });
+  const afterAlice = await Promise.all([alice, bob, cara, dee].map(async person =>
+    (await person.games.games()).games[0]));
+  assert.equal(new Set(afterAlice.map(game => game.head)).size, 1);
+  assert.ok(afterAlice.every(game => game.state.currentPlayer === 1));
+  await bob.games.commitTurn(invitation.id, { fresh: false, action: "pass" });
+  await cara.games.commitTurn(invitation.id, { fresh: false, action: "pass" });
+  await dee.games.commitTurn(invitation.id, { fresh: false, action: "pass" });
+  const afterRound = (await alice.games.games()).games[0];
+  assert.equal(afterRound.state.currentPlayer, 0);
+  assert.equal(afterRound.state.turn, 5);
+});
+
 test("a turn cannot be committed without a completed catch-up", async () => {
   FakeSession.sessions = [];
   const alice = await player("Alice", "1234");

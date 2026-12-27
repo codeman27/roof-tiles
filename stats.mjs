@@ -5,7 +5,7 @@ const GAME_ID = /^[0-9a-f]{32}$/;
 
 export function summarizeGame(game, owner) {
   if (!game || game.status !== "finished" || !game.state?.over || !GAME_ID.test(game.id)
-    || !Array.isArray(game.players) || game.players.length !== 2 || !game.players.every(key => KEY.test(key))
+    || !Array.isArray(game.players) || game.players.length < 2 || game.players.length > 4 || !game.players.every(key => KEY.test(key))
     || !game.players.includes(owner) || !Array.isArray(game.turns)) {
     throw new Error("Only complete, verified games can be counted.");
   }
@@ -24,14 +24,21 @@ export function summarizeGame(game, owner) {
     if (message.body.turn.transcript.placements.length === 7) sevenLetterPlays++;
   }
   const summary = {
-    gameId: game.id, peer: game.players[1 - index],
-    score: game.state.players[index].score, opponentScore: game.state.players[1 - index].score,
+    gameId: game.id,
+    peer: game.players.find(key => key !== owner),
+    score: game.state.players[index].score,
+    opponentScore: Math.max(...game.state.players.filter((_, playerIndex) => playerIndex !== index)
+      .map(player => player.score)),
     words, bestPlay, sevenLetterPlays
   };
+  if (game.players.length > 2) {
+    summary.opponents = game.players.map((peer, playerIndex) => ({ peer, score: game.state.players[playerIndex].score }))
+      .filter(opponent => opponent.peer !== owner);
+    summary.peer = summary.opponents.find(opponent => opponent.score === summary.opponentScore).peer;
+  }
   if (game.resignation) {
     const self = game.resignation.players.includes(owner);
-    const opponent = game.resignation.players.includes(game.players[1 - index]);
-    summary.resigned = self && opponent ? "both" : self ? "self" : "opponent";
+    summary.resigned = game.resignation.players.length > 1 ? "both" : self ? "self" : "opponent";
   }
   return summary;
 }
@@ -45,6 +52,12 @@ function validSummary(summary) {
     && Array.isArray(summary.words) && summary.words.length <= 10000
     && summary.words.every(word => typeof word === "string" && /^[A-Z]{2,15}$/.test(word))
     && Number.isSafeInteger(summary.sevenLetterPlays) && summary.sevenLetterPlays >= 0
+    && (summary.opponents === undefined || (Array.isArray(summary.opponents) && summary.opponents.length >= 2
+      && summary.opponents.length <= 3
+      && summary.opponents.every(opponent => opponent && KEY.test(opponent.peer) && Number.isSafeInteger(opponent.score))
+      && new Set(summary.opponents.map(opponent => opponent.peer)).size === summary.opponents.length
+      && summary.opponents.some(opponent => opponent.peer === summary.peer && opponent.score === summary.opponentScore)
+      && Math.max(...summary.opponents.map(opponent => opponent.score)) === summary.opponentScore))
     && (summary.bestPlay === null || (summary.bestPlay && Number.isSafeInteger(summary.bestPlay.score)
       && summary.bestPlay.score >= 0 && Array.isArray(summary.bestPlay.words)
       && summary.bestPlay.words.length > 0 && summary.bestPlay.words.length <= 8
@@ -80,8 +93,11 @@ export function aggregateStats(summaries) {
   let totalPoints = 0;
   for (const game of games) {
     addRecord(overall, game);
-    if (!friends.has(game.peer)) friends.set(game.peer, record());
-    addRecord(friends.get(game.peer), game);
+    const opponents = game.opponents ?? [{ peer: game.peer, score: game.opponentScore }];
+    for (const opponent of opponents) {
+      if (!friends.has(opponent.peer)) friends.set(opponent.peer, record());
+      addRecord(friends.get(opponent.peer), { ...game, opponentScore: opponent.score });
+    }
     totalPoints += game.score;
     sevenLetterPlays += game.sevenLetterPlays;
     if (!bestGame || game.score > bestGame.score) bestGame = { gameId: game.gameId, peer: game.peer, score: game.score, opponentScore: game.opponentScore };

@@ -413,7 +413,7 @@ const RULES = [
   ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Use all seven letters for 50 extra points. Blanks keep their chosen letter and always score zero."],
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
-  ["Finishing a game", "When the bag is empty and someone uses their last letter, the other player’s remaining letter points are deducted and given to that player. Six consecutive turns without points also end play, with each player’s remaining letters deducted."],
+  ["Finishing a game", "When the bag is empty and someone uses their last letter, the other players’ remaining letter points are deducted and given to that player. Three rounds without points also end play, with each player’s remaining letters deducted."],
   ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."]
 ];
 
@@ -425,7 +425,7 @@ function reportError(message, source = "general") {
 
 function readSave() {
   try { localStorage.removeItem(SAVE_KEY); } catch {}
-  pendingDraws = [0, 0];
+  pendingDraws = Array(state?.players?.length ?? 2).fill(0);
   games = [];
   selectedGameId = null;
   saveBlocked = false;
@@ -653,7 +653,7 @@ $("new-game-form")?.addEventListener("submit", event => {
   onlineGame = null;
   onlineBoardVersion++;
   state = createGame(names);
-  pendingDraws = [7, 7];
+  pendingDraws = Array(state.players.length).fill(7);
   selectedGameId = games.reduce((max, game) => Math.max(max, game.id), 0) + 1;
   localPlayHistory.set(selectedGameId, [[], []]);
   games.push({ id: selectedGameId, state, pendingDraws: [...pendingDraws] });
@@ -997,7 +997,7 @@ function render() {
     return;
   }
   const current = state.players[state.currentPlayer];
-  $("board-heading").textContent = `${state.players[0].name} & ${state.players[1].name}`;
+  $("board-heading").textContent = state.players.map(player => player.name).join(" · ");
   $("game-subtitle").textContent = state.over ? "A little word time, well spent." : `Turn ${state.turn} · ${current.name}’s word time`;
   if ($("handoff-heading")) $("handoff-heading").textContent = onlineGame ? "Ready for your turn?" : `Pass the device to ${current.name}.`;
   if ($("handoff-description")) $("handoff-description").textContent = onlineGame ? "Only completed turns are sent; unplayed placements stay here." : "Your letters stay hidden until you’re ready.";
@@ -1008,6 +1008,7 @@ function render() {
     return;
   }
   $("player-scores").replaceChildren();
+  $("player-scores").classList.toggle("many", state.players.length > 2);
   const you = localPlayerIndex();
   const scoreKey = boardMotionKey();
   if (openPlayerPlaysIndex !== null && openPlayerPlaysGameKey !== scoreKey) closePlayerPlays();
@@ -1021,7 +1022,7 @@ function render() {
     const card = document.createElement("button");
     card.type = "button";
     card.dataset.playerIndex = String(index);
-    card.className = `player-score ${index === you ? "you" : "opponent"}${isCurrent ? " current" : ""}${isOpen ? " plays-open" : ""}`;
+    card.className = `player-score ${index === you ? "you" : "opponent"}${state.players.length > 2 ? " many-player" : ""}${isCurrent ? " current" : ""}${isOpen ? " plays-open" : ""}`;
     if (isCurrent) card.setAttribute("aria-current", "true");
     card.setAttribute("aria-haspopup", "true");
     card.setAttribute("aria-controls", "player-plays-popover");
@@ -1067,19 +1068,20 @@ function render() {
   if (openPlayerPlaysIndex !== null) renderPlayerPlaysPopover();
   $("rack-section").hidden = state.over || Boolean(onlineGame && (locked || onlineBoardLoading || onlineBoardError));
   if (state.over) {
-    const [a, b] = state.players;
     const resignation = onlineGame?.resignation;
     if (resignation) {
       const owner = gameService?.friends.owner;
-      const opponent = onlineGame.players.find(key => key !== owner);
-      const opponentName = state.players[onlineGame.players.indexOf(opponent)]?.name ?? "Your friend";
-      $("game-result").textContent = resignation.players.length > 1 ? "Both players resigned. No winner this time."
-        : resignation.players.includes(owner) ? `You resigned. ${opponentName} wins this one.`
-          : `${opponentName} resigned. You win!`;
+      const names = resignation.players.map(key => state.players[onlineGame.players.indexOf(key)]?.name).filter(Boolean);
+      $("game-result").textContent = resignation.players.length > 1
+        ? `${names.join(" and ")} resigned. No winner this time.`
+        : resignation.players.includes(owner) ? `You resigned. ${names[0]} wins this one.`
+          : `${names[0]} resigned. You win!`;
     } else {
-      $("game-result").textContent = a.score === b.score
-        ? `A tie! ${a.name} and ${b.name} finished with ${a.score} points each.`
-        : `${a.score > b.score ? a.name : b.name} wins, ${Math.max(a.score, b.score)} to ${Math.min(a.score, b.score)}. ${state.lastMove}`;
+      const highScore = Math.max(...state.players.map(player => player.score));
+      const winners = state.players.filter(player => player.score === highScore);
+      $("game-result").textContent = winners.length > 1
+        ? `A tie! ${winners.map(player => player.name).join(", ")} finished with ${highScore} points.`
+        : `${winners[0].name} wins with ${highScore} points. ${state.lastMove}`;
     }
   }
   renderBoard();
@@ -1279,7 +1281,7 @@ function drawingTiles() {
 }
 
 function renderBagCount() {
-  const count = state.bag.length + (state.over ? 0 : pendingDraws[0] + pendingDraws[1]);
+  const count = state.bag.length + (state.over ? 0 : pendingDraws.reduce((sum, value) => sum + value, 0));
   const text = `${count} ${count === 1 ? "tile" : "tiles"} left`;
   const remaining = $("tiles-remaining");
   remaining.replaceChildren();
@@ -1844,7 +1846,7 @@ function commit(nextState, drawnCount = 0, playedIndices = []) {
   localLastPlay = playedIndices.length
     ? { boardId, key: `${boardId}:${nextState.turn}`, indices: [...playedIndices].sort((a, b) => a - b) }
     : null;
-  if (state.over) pendingDraws = [0, 0];
+  if (state.over) pendingDraws = Array(state.players.length).fill(0);
   save();
   hideLetters();
   if (!state.over) $("handoff-heading").focus();
@@ -2165,7 +2167,7 @@ async function applyOnlineBoard(game, result, force = false) {
     seenInitialDraws.add(game.id);
     drawnCount = game.state.players[ownerIndex]?.rack.length ?? 0;
   }
-  pendingDraws = [0, 0];
+  pendingDraws = Array(game.state.players.length).fill(0);
   onlineDraftHash = null;
   onlineBoardLoading = true;
   onlineBoardError = "";
@@ -2205,7 +2207,7 @@ async function openOnlineBoard(game, result, navigationMode = "push") {
   onlineBoardError = "";
   onlineBoardLoading = true;
   state = game.state;
-  pendingDraws = [0, 0];
+  pendingDraws = Array(game.state.players.length).fill(0);
   focusedCell = Math.floor(state.board.length / 2);
   render();
   showScreen("board", navigationMode);
@@ -2294,7 +2296,7 @@ function syncGameService() {
     onlineBoardVersion++;
     onlineGame = null;
     state = null;
-    pendingDraws = [0, 0];
+    pendingDraws = Array(state?.players?.length ?? 2).fill(0);
     hideLetters();
     if (!accountTransition) reportError("Your account changed. Open your games again.");
   }
@@ -2363,9 +2365,9 @@ function openResignDialog(game, name) {
   if (!service || game.status !== "active") return;
   const mine = game.players.indexOf(service.friends.owner);
   resignTarget = { service, id: game.id, head: game.head, name };
-  $("resign-heading").textContent = `Resign against ${name}?`;
-  $("resign-description").textContent = `${name} will be told they won. This can’t be undone.`;
-  const cells = [["You", game.state.players[mine].score], [name, game.state.players[1 - mine].score]].map(([label, score]) => {
+  $("resign-heading").textContent = `Resign from your game with ${name}?`;
+  $("resign-description").textContent = `The other players will be told you resigned. This can’t be undone.`;
+  const cells = game.state.players.map((player, index) => [index === mine ? "You" : player.name, player.score]).map(([label, score]) => {
     const cell = document.createElement("span");
     const who = document.createElement("span");
     who.textContent = label;
@@ -2417,13 +2419,16 @@ $("resign-confirm").addEventListener("click", async () => {
 $("resign-dialog").addEventListener("close", () => { resignTarget = null; });
 
 function selectedOnlineFriend() {
-  return $("online-game-friend").querySelector("input:checked")?.value ?? "";
+  return [...$("online-game-friend").querySelectorAll("input:checked")].map(input => input.value);
 }
 
 function updateOnlineFriendInfo() {
-  const friend = gameService?.friends.state().friends.find(person => person.pubkey === selectedOnlineFriend());
-  $("online-game-send").disabled = !friend || onlineBusy.has("request");
-  $("online-game-send").textContent = friend ? `Send game request to ${friend.name}` : "Choose a friend to play";
+  const selected = selectedOnlineFriend();
+  const friends = gameService?.friends.state().friends.filter(person => selected.includes(person.pubkey)) ?? [];
+  $("online-game-send").disabled = !friends.length || friends.length > 3 || onlineBusy.has("request");
+  $("online-game-send").textContent = friends.length
+    ? `Invite ${friends.map(friend => friend.name).join(", ")}`
+    : "Choose one to three friends";
 }
 
 function friendPickerOption(friend, unread = 0) {
@@ -2432,7 +2437,7 @@ function friendPickerOption(friend, unread = 0) {
   const option = document.createElement("label");
   option.className = "friend-option";
   const input = document.createElement("input");
-  input.type = "radio";
+  input.type = "checkbox";
   input.name = "online-game-friend";
   input.value = friend.pubkey;
   const text = document.createElement("span");
@@ -2458,15 +2463,15 @@ function gameCardStatus(game, owner, seen = new Set()) {
   if (game.status === "active") {
     return game.players[game.state.currentPlayer] === owner
       ? { group: "now", tone: "turn", pill: "Your turn", detail: "Your turn." }
-      : { group: "waiting", tone: "waiting", pill: "Their turn", detail: "Waiting for your friend." };
+      : { group: "waiting", tone: "waiting", pill: "Their turn", detail: "Waiting for another player." };
   }
   if (game.status === "pending") {
-    return game.players[1] === owner
+    return game.canRespond
       ? { group: "now", tone: "invite", pill: "New request", detail: "Wants to start a game with you." }
       : { group: "waiting", tone: "waiting", pill: "Invited", detail: "Waiting for them to accept." };
   }
   if (game.status === "finished" && game.resignation) {
-    if (game.resignation.players.length > 1) return { group: "past", tone: "done", pill: "Both resigned", detail: "Both players resigned." };
+    if (game.resignation.players.length > 1) return { group: "past", tone: "done", pill: "Resigned", detail: "Several players resigned." };
     if (game.resignation.players.includes(owner)) return { group: "past", tone: "done", pill: "You resigned", detail: "You resigned." };
     return seen.has(game.id)
       ? { group: "past", tone: "done", pill: "You won", detail: "Your friend resigned." }
@@ -2474,8 +2479,9 @@ function gameCardStatus(game, owner, seen = new Set()) {
   }
   if (game.status === "finished") {
     const mine = game.state?.players[game.players.indexOf(owner)]?.score;
-    const theirs = game.state?.players[1 - game.players.indexOf(owner)]?.score;
-    const pill = mine === undefined || theirs === undefined ? "Finished" : mine === theirs ? "Tie game" : mine > theirs ? "You won" : "You lost";
+    const high = Math.max(...(game.state?.players.map(player => player.score) ?? []));
+    const winners = game.state?.players.filter(player => player.score === high).length ?? 0;
+    const pill = mine === undefined ? "Finished" : mine !== high ? "You lost" : winners > 1 ? "Tie game" : "You won";
     return { group: "past", tone: "done", pill, detail: "Game complete." };
   }
   if (game.status === "declined") return { group: "past", tone: "done", pill: "Declined", detail: "Request declined." };
@@ -2645,7 +2651,7 @@ async function renderOnlineGames(version) {
     const unsent = readOutbox(service.friends.secret, service.friends.storage)
       .filter(item => !messageSent(item))
       .map(item => ({ item, message: openMessage(item.wrappers.sender, service.friends.secret) }));
-    const previous = selectedOnlineFriend();
+    const previous = new Set(selectedOnlineFriend());
     const { chats, seen: chatSeen } = currentChats(result.games);
     const friendUnread = new Map(friends.map(friend => [
       friend.pubkey,
@@ -2658,9 +2664,7 @@ async function renderOnlineGames(version) {
     const optionsKey = JSON.stringify(friends.map(friend => [friend.pubkey, friend.name, friend.code, friendUnread.get(friend.pubkey) ?? 0]));
     if (select.dataset.optionsKey !== optionsKey) {
       select.replaceChildren(...friends.map(friend => friendPickerOption(friend, friendUnread.get(friend.pubkey) ?? 0)));
-      const keep = friends.length === 1 ? friends[0].pubkey : previous;
-      const input = [...select.querySelectorAll("input")].find(radio => radio.value === keep);
-      if (input) input.checked = true;
+      for (const input of select.querySelectorAll("input")) input.checked = previous.has(input.value);
       select.dataset.optionsKey = optionsKey;
     }
     updateOnlineFriendInfo();
@@ -2680,20 +2684,21 @@ async function renderOnlineGames(version) {
       }
       for (const ids of peerGames.values()) ids.sort();
       for (const game of result.games) {
-        const friend = friends.find(person => person.pubkey === game.peer);
-        const name = friend?.name ?? "A friend";
+        const name = game.players.map((key, index) => key === owner ? "" :
+          game.state?.players[index]?.name ?? friends.find(person => person.pubkey === key)?.name ?? "A friend")
+          .filter(Boolean).join(", ");
         const ids = peerGames.get(game.peer);
         const number = ids.length > 1 ? `Game ${ids.indexOf(game.id) + 1}` : "";
         const status = gameCardStatus(game, owner, seen);
         const sub = [number, game.state ? `Turn ${game.state.turn}` : "Game request"].filter(Boolean).join(" · ");
         let detail = game.issue || (["invite", "alert"].includes(status.tone) ? status.detail : "");
         if (!game.issue && game.resignation) {
-          detail = game.resignation.players.length > 1 ? "Both players resigned."
+          detail = game.resignation.players.length > 1 ? "Several players resigned."
             : game.resignation.players.includes(owner) ? "You resigned this game."
               : status.tone === "won" ? `${name} resigned. You win!` : `${name} resigned.`;
         }
         const actions = [];
-        if (game.status === "pending" && game.players[1] === owner) {
+        if (game.status === "pending" && game.canRespond) {
           const accept = onlineButton("Accept", game.id, () => service.respondGame(game.id, "accept"));
           accept.className = "btn btn-primary";
           actions.push(accept, onlineButton("Decline", game.id, () => service.respondGame(game.id, "decline")));
@@ -2712,6 +2717,7 @@ async function renderOnlineGames(version) {
           ok.addEventListener("click", () => markResultSeen(owner, game.id));
           actions.push(ok);
         }
+        if (game.status === "pending" && game.sayings?.length) detail = game.sayings.join(" ");
         previews.push({ title: `${number || "Game"} with ${name}`, detail: detail || status.detail,
           name, sub, group: status.group, tone: status.tone, pill: status.pill });
         if (game.state && game.head) {
@@ -2738,17 +2744,17 @@ async function renderOnlineGames(version) {
           actions.push(createChatButton({
             scope: "game",
             peer: game.peer,
-            name,
+            name: friends.find(person => person.pubkey === game.peer)?.name ?? "A friend",
             gameId: game.id,
             gameLabel: number ? `${number} chat` : "Game chat",
             unread: gameUnread.get(game.id) ?? 0
           }));
         }
         const mine = game.players.indexOf(owner);
-        const scores = game.state && mine >= 0 ? [
-          ["You", game.state.players[mine].score, game.state.players[mine].score > game.state.players[1 - mine].score],
-          [name, game.state.players[1 - mine].score, game.state.players[1 - mine].score > game.state.players[mine].score]
-        ] : null;
+        const scores = game.state && mine >= 0 ? game.state.players.map((player, index) => [
+          index === mine ? "You" : player.name, player.score,
+          player.score === Math.max(...game.state.players.map(item => item.score))
+        ]) : null;
         entries.push({ name, sub, status, detail, scores, actions });
       }
       renderGameGroups($("online-games-list"), entries);
@@ -2779,8 +2785,13 @@ async function renderOnlineGames(version) {
   }
 }
 
-$("online-game-friend").addEventListener("change", () => {
+$("online-game-friend").addEventListener("change", event => {
   try {
+    const selected = [...$("online-game-friend").querySelectorAll("input:checked")];
+    if (selected.length > 3) {
+      event.target.checked = false;
+      $("online-games-status").textContent = "A game can have up to four players, including you.";
+    }
     updateOnlineFriendInfo();
   } catch (error) {
     $("online-games-status").textContent = `Couldn’t open friend info: ${error.message}`;
@@ -2789,13 +2800,13 @@ $("online-game-friend").addEventListener("change", () => {
 $("online-game-form").addEventListener("submit", event => {
   event.preventDefault();
   const service = gameService;
-  const friend = selectedOnlineFriend();
-  if (!service || !friend) {
-    onlineNotice = "Choose an accepted friend.";
+  const friends = selectedOnlineFriend();
+  if (!service || !friends.length || friends.length > 3) {
+    onlineNotice = "Choose one to three accepted friends.";
     scheduleOnlineGames();
     return;
   }
-  onlineAction("request", () => service.requestGame(friend));
+  onlineAction("request", () => service.requestGame(friends));
 });
 
 function friendAction(label, action) {
@@ -2852,9 +2863,9 @@ function currentChats(gamesList = latestOnlineGames) {
     const accepted = new Set(friends.map(friend => friend.pubkey));
     const validGames = new Map();
     for (const game of gamesList) {
-      if (game?.id && game.peer) validGames.set(game.id, game.peer);
+      if (game?.id && game.players) validGames.set(game.id, game.players);
     }
-    if (onlineGame?.id && onlineGame.peer) validGames.set(onlineGame.id, onlineGame.peer);
+    if (onlineGame?.id && onlineGame.players) validGames.set(onlineGame.id, onlineGame.players);
     const messages = readMessages(friendService.secret, friendService.storage);
     const delivery = new Map(readOutbox(friendService.secret, friendService.storage)
       .map(item => [item.id, messageSent(item) ? "sent" : "not-sent"]));

@@ -2,7 +2,7 @@ import { getPublicKey } from "nostr-tools/pure";
 import { PROFILE_RELAYS, normalizeFriendCode, normalizeName } from "./identity.mjs";
 import { privateKeyBytes } from "./messaging.mjs";
 import { readMessages, receiveMessage } from "./inbox.mjs";
-import { messageSent, queueMessage, readOutbox, retryMessage } from "./outbox.mjs";
+import { messageFullyPublished, messageSent, queueMessage, readOutbox, retryMessage } from "./outbox.mjs";
 import { RelaySession } from "./relay-session.mjs";
 import { deriveFriendships } from "./social.mjs";
 import { makeChatBody } from "./chat.mjs";
@@ -149,8 +149,7 @@ export class FriendService {
       return;
     }
     for (const item of items) {
-      if (this.retrying.has(item.id)
-        || (item.accepted.recipient.length === PROFILE_RELAYS.length && item.accepted.sender.length === PROFILE_RELAYS.length)) continue;
+      if (this.retrying.has(item.id) || messageFullyPublished(item)) continue;
       this.retry(item.id).catch(error => {
         this.statuses.set("outbox", { state: "error", message: error.message });
         this.onChange();
