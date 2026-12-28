@@ -469,7 +469,8 @@ heartbeat events are published.
 
 ### Turn message and validation
 
-Each completed play, pass or exchange is one **logical** turn commit:
+Each completed play, pass or exchange, or a Hardcore turn skipped after three
+missed tries (`miss`), is one **logical** turn commit:
 
 ```text
 protocol version, game ID, participants, rules/dictionary version,

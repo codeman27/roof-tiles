@@ -25,7 +25,7 @@ export class GameService {
     return { games, incomplete: friends.incomplete, statuses: friends.statuses };
   }
 
-  async requestGame(pubkeys) {
+  async requestGame(pubkeys, { hardcore = false } = {}) {
     const item = await this.friends.locks.request(`roof-tiles-game-action:${this.friends.owner}`, async () => {
       const selected = Array.isArray(pubkeys) ? pubkeys : [pubkeys];
       if (selected.length < 1 || selected.length > 3 || new Set(selected).size !== selected.length) {
@@ -34,7 +34,7 @@ export class GameService {
       const friends = this.friends.state().friends;
       const players = selected.map(pubkey => friends.find(player => player.pubkey === pubkey));
       if (players.some(player => !player)) throw new Error("Choose accepted friends.");
-      const body = await makeGameRequest([this.friends.profile.name, ...players.map(player => player.name)]);
+      const body = await makeGameRequest([this.friends.profile.name, ...players.map(player => player.name)], { hardcore });
       return queueMessage(this.friends.secret, selected, "game-request", body, {
         storage: this.friends.storage, locks: this.friends.locks
       });

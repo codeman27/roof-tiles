@@ -126,6 +126,7 @@ test("deleting an account removes its device data and allows a new account", asy
   const otherOwner = "a".repeat(64);
   account.storage.setItem(`roof-tiles-draft-v1:${owner}:${"b".repeat(32)}`, "draft");
   account.storage.setItem(`roof-tiles-hints-v1:${owner}:${"b".repeat(32)}`, "hints");
+  account.storage.setItem(`roof-tiles-tries-v1:${owner}:${"b".repeat(32)}`, "tries");
   account.storage.setItem(`roof-tiles-inbox-v1:${owner}`, "inbox");
   account.storage.setItem(`roof-tiles-outbox-v1:${owner}`, "outbox");
   account.storage.setItem(`roof-tiles-stats-v1:${owner}`, "stats");
@@ -138,6 +139,7 @@ test("deleting an account removes its device data and allows a new account", asy
   assert.equal(readProfile(account.storage), null);
   assert.equal(account.storage.getItem(`roof-tiles-draft-v1:${owner}:${"b".repeat(32)}`), null);
   assert.equal(account.storage.getItem(`roof-tiles-hints-v1:${owner}:${"b".repeat(32)}`), null);
+  assert.equal(account.storage.getItem(`roof-tiles-tries-v1:${owner}:${"b".repeat(32)}`), null);
   assert.equal(account.storage.getItem(`roof-tiles-inbox-v1:${owner}`), null);
   assert.equal(account.storage.getItem(`roof-tiles-outbox-v1:${owner}`), null);
   assert.equal(account.storage.getItem(`roof-tiles-stats-v1:${owner}`), null);

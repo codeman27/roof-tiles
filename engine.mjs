@@ -68,7 +68,7 @@ function shuffle(bag, random) {
   return bag;
 }
 
-export function createGame(names = ["Sam", "Rose"], random = Math.random, rules = CURRENT_RULES) {
+export function createGame(names = ["Sam", "Rose"], random = Math.random, rules = CURRENT_RULES, hardcore = false) {
   if (!Array.isArray(names) || names.length < 2 || names.length > 4 || names.some(name =>
     typeof name !== "string" || !name.trim() || name.trim().length > 24)) {
     throw new Error("Choose between two and four player names, each between 1 and 24 characters.");
@@ -80,6 +80,7 @@ export function createGame(names = ["Sam", "Rose"], random = Math.random, rules 
     currentPlayer: 0, bag, scorelessTurns: 0, over: false, turn: 1,
     freshTilesRemaining: names.map(() => FRESH_TILES_PER_GAME),
     ...(rules === CURRENT_RULES ? { rules } : {}),
+    ...(hardcore ? { hardcore } : {}),
     lastMove: `${names[0].trim()} starts. Place a word across the center star.`
   };
 }
@@ -261,6 +262,16 @@ export function passTurn(state) {
   return finishTurn(next, state.currentPlayer);
 }
 
+// Ends a Hardcore turn after its last try. It counts as a turn without points, like a pass.
+export function missTurn(state) {
+  if (!state?.hardcore) throw new Error("Only Hardcore games skip a turn after missed tries.");
+  if (state.over) throw new Error("This game has already ended.");
+  const next = nextTurn(state);
+  next.scorelessTurns++;
+  next.lastMove = `${state.players[state.currentPlayer].name} ran out of tries.`;
+  return finishTurn(next, state.currentPlayer);
+}
+
 export function redrawTiles(state, random = Math.random) {
   if (!state || state.over) throw new Error("This game has already ended.");
   if (state.freshTilesUsed) throw new Error("Fresh tiles have already been used this turn.");
@@ -301,6 +312,7 @@ export function isValidState(state) {
   if (!Number.isInteger(state.currentPlayer) || state.currentPlayer < 0 || state.currentPlayer >= state.players.length) return false;
   if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;
   if (state.rules !== undefined && state.rules !== CURRENT_RULES) return false;
+  if (state.hardcore !== undefined && (state.hardcore !== true || state.rules !== CURRENT_RULES)) return false;
   if (state.freshTilesUsed !== undefined && typeof state.freshTilesUsed !== "boolean") return false;
   if (state.freshTilesRemaining !== undefined && (!Array.isArray(state.freshTilesRemaining)
     || state.freshTilesRemaining.length !== state.players.length

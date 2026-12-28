@@ -14,7 +14,7 @@ function send(secret, recipient, type, body) {
 async function setup() {
   const alice = generateSecretKey();
   const bob = generateSecretKey();
-  const body = await makeGameRequest("Alice", "Bob");
+  const body = await makeGameRequest(["Alice", "Bob"]);
   const request = send(alice, bob, "game-request", body);
   const response = send(bob, alice, "game-response", {
     gameId: body.gameId, requestId: request.id, initialHash: body.initial.hash, decision: "accept"
@@ -44,7 +44,7 @@ test("games wait for a valid acceptance and keep separate ids for the same frien
   const active = (await derive([response, request], alice, bob, delivery))[0];
   assert.equal(active.status, "active");
   assert.equal(active.head, response.id);
-  const another = send(alice, bob, "game-request", await makeGameRequest("Alice", "Bob"));
+  const another = send(alice, bob, "game-request", await makeGameRequest(["Alice", "Bob"]));
   const games = await derive([request, response, another], bob, alice, new Map([[response.id, "sent"]]));
   assert.equal(games.length, 2);
   assert.notEqual(games[0].id, games[1].id);

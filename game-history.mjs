@@ -1,4 +1,4 @@
-import { createInitialGame, RULES_VERSION, supportsRules, verifyInitialGame, verifyTurn } from "./turns.mjs";
+import { createInitialGame, HARDCORE_RULES_VERSION, RULES_VERSION, supportsRules, verifyInitialGame, verifyTurn } from "./turns.mjs";
 
 export const DICTIONARY_HASH = "f92fa576bcaeee0368fe7212d05e1998543ee898999db200f68d0bd12f43b025";
 const KEY = /^[0-9a-f]{64}$/;
@@ -15,8 +15,7 @@ export async function hashDictionary(text) {
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function makeGameRequest(ownName, ...friendNames) {
-  const names = Array.isArray(ownName) ? ownName : [ownName, ...friendNames];
+export async function makeGameRequest(names, { hardcore = false } = {}) {
   if (names.length < 2 || names.length > 4) throw new Error("Choose one to three friends for a game.");
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -38,11 +37,12 @@ export async function makeGameRequest(ownName, ...friendNames) {
     const other = random[extras.length - index] % (index + 1);
     [extras[index], extras[other]] = [extras[other], extras[index]];
   }
+  const rules = hardcore ? HARDCORE_RULES_VERSION : RULES_VERSION;
   return {
     gameId: Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join(""),
-    rules: RULES_VERSION,
+    rules,
     dictionary: DICTIONARY_HASH,
-    initial: await createInitialGame(names),
+    initial: await createInitialGame(names, rules),
     sayings: [sayings[0], ...extras.slice(0, extraCount)]
   };
 }

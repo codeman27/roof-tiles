@@ -17,6 +17,7 @@ import QRCode from "qrcode";
 import { PAIRING_KIND, createPairingOffer, createPairingJoin, pairingTranscript, createPairingApproval, openPairingApproval } from "./pairing.mjs";
 import { NOTIFICATION_PREFERENCE, notificationForMessage } from "./notifications.mjs";
 import { HINTS_PER_GAME, hintStatus, readHints, recordAttempt, useHint } from "./hints.mjs";
+import { TRIES_PER_TURN, previewPlay, readMisses, submitPlay, tryPrompt } from "./hardcore.mjs";
 import { MAX_STARS, rateScore, surveyPlays } from "./ratings.mjs";
 import { celebrate, celebrationLevel, stopCelebration } from "./celebration.mjs";
 
@@ -447,6 +448,7 @@ const RULES = [
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other players’ remaining letter points are deducted and given to that player. Three rounds without points also end play, with each player’s remaining letters deducted."],
   ["Hints", "Tap Hint to see the best word you’ve tried this turn and its points; looking is free. To use a hint, choose Find a better word. It marks an empty square next to a letter on the board, and a higher-scoring word runs through it in the direction of the arrows; finding that word is up to you. You get five hints per game, at most one per turn. The better your best try, the better the hint."],
+  ["Hardcore mode", "For a tougher game where you can’t keep guessing, choose Hardcore mode when you start a new game. While you place letters, you only see the potential points, not whether it’s a word. You find out when you play it. You get three tries each turn, with a warning before each one. If the third isn’t a word, your turn is skipped. Letters placed with gaps or not touching a word are still marked and don’t use a try, and neither does a word you already tried this turn. Hints and stars are off. Everyone in the game plays by the same rules."],
   ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."]
 ];
 
@@ -645,7 +647,9 @@ function updateMenu() {
   const notPlaying = activeScreen !== "board" || !state || locked || state.over
     || Boolean(onlineGame && !onlineIsTurn());
   $("game-turn-actions").hidden = notPlaying;
-  $("word-rating").hidden = notPlaying;
+  $("word-rating").hidden = notPlaying || Boolean(state.hardcore);
+  $("tries-left").hidden = notPlaying || !state.hardcore;
+  $("hint").hidden = Boolean(state?.hardcore);
   if ($("new-game")) $("new-game").disabled = true;
 }
 
@@ -1394,7 +1398,7 @@ function renderRack() {
   $("undo-letter").disabled = exchanging || drawing || !placements.length;
   $("shuffle-rack").disabled = drawing || new Set(movableRackIndices().map(index => letters[index])).size < 2;
   $("pass-turn").disabled = exchanging || drawing || !onlineCanAct();
-  $("swap-tiles").disabled = drawing || !onlineCanAct();
+  $("swap-tiles").disabled = drawing || !onlineCanAct() || outOfTries();
   updateFreshTilesControl();
   updatePreview();
 }
@@ -1404,7 +1408,7 @@ function updateFreshTilesControl() {
   const remaining = state ? getFreshTilesRemaining(state) : FRESH_TILES_PER_GAME;
   const exhausted = remaining === 0;
   const tooFew = state && state.bag.length + state.players[state.currentPlayer].rack.length < 7;
-  $("fresh-tiles").disabled = !state || locked || state.over || drawingTiles() || exchanging || !onlineCanAct();
+  $("fresh-tiles").disabled = !state || locked || state.over || drawingTiles() || exchanging || !onlineCanAct() || outOfTries();
   $("fresh-tiles").setAttribute("aria-disabled", String(exhausted || used || Boolean(tooFew)));
   $("fresh-tiles").classList.toggle("exhausted", exhausted);
   $("fresh-tiles-count").textContent = remaining;
@@ -1542,21 +1546,39 @@ function updateWordRating(result) {
   $("word-rating-text").textContent = stars ? `${stars} out of ${MAX_STARS} stars` : "";
 }
 
+function currentMisses() {
+  return state?.hardcore && onlineGame && gameService
+    ? readMisses(gameService.friends.owner, onlineGame.id, state.turn) : [];
+}
+
+function outOfTries() {
+  return currentMisses().length >= TRIES_PER_TURN;
+}
+
+function updateTriesLeft() {
+  if ($("tries-left").hidden) return;
+  const left = Math.max(0, TRIES_PER_TURN - currentMisses().length);
+  $("tries-left").dataset.left = left;
+  $("tries-left-text").textContent = left === 1 ? "Last chance!" : left ? `${left} tries left` : "No tries left";
+}
+
 function evaluateDraft() {
-  return placements.length && dictionary ? evaluateMove(state, placements, dictionary) : null;
+  if (!placements.length || !dictionary) return null;
+  return state.hardcore ? previewPlay(state, placements, currentMisses()) : evaluateMove(state, placements, dictionary);
 }
 
 function updatePreview() {
   const result = evaluateDraft();
   updateWordRating(result);
+  updateTriesLeft();
   $("move-preview").textContent = !dictionary ? "Word checking is unavailable until the dictionary loads."
     : exchanging ? "Select letters to exchange."
-      : result ? (result.valid ? `${result.words.join(" + ")} · ${result.score} points` : result.error)
+      : result ? (result.valid ? `${result.words.join(" + ")} · ${result.score} ${result.unchecked ? "potential points" : "points"}` : result.error)
         : "";
   $("board").querySelector(".move-badge")?.remove();
   $("board").querySelector(".feedback-anchor")?.classList.remove("feedback-anchor");
   $("board").querySelectorAll(".board-cell.draft").forEach(cell => {
-    cell.classList.toggle("move-valid", Boolean(result?.valid));
+    cell.classList.toggle("move-valid", Boolean(result?.valid && !result.unchecked));
     cell.classList.toggle("move-invalid", Boolean(result && !result.valid));
     cell.title = $("move-preview").textContent;
     cell.setAttribute("aria-describedby", "move-preview");
@@ -1565,7 +1587,7 @@ function updatePreview() {
     const index = Math.max(...placements.map(tile => tile.index));
     const anchor = $("board").querySelector(`[data-index="${index}"]`);
     const badge = document.createElement("span");
-    badge.className = `move-badge ${result ? (result.valid ? "valid" : "invalid") : "pending"}`;
+    badge.className = `move-badge ${result ? (result.unchecked ? "unchecked" : result.valid ? "valid" : "invalid") : "pending"}`;
     badge.textContent = result ? (result.valid ? result.score : "!") : "…";
     const key = `${index}:${badge.className}:${badge.textContent}`;
     if (key !== moveBadgeKey && motionAllowed()) badge.classList.add("badge-enter");
@@ -1576,7 +1598,7 @@ function updatePreview() {
   } else {
     moveBadgeKey = "";
   }
-  if (result?.valid && onlineGame && gameService && onlineCanEdit()) {
+  if (result?.valid && !result.unchecked && onlineGame && gameService && onlineCanEdit()) {
     try {
       recordAttempt(gameService.friends.owner, onlineGame.id, state, result);
     } catch {}
@@ -1584,14 +1606,16 @@ function updatePreview() {
   updateHintControl();
   renderHintMarker();
   const playWord = $("play-word");
-  playWord.textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
-  if (!exchanging && result?.valid) {
+  const mustSkip = !exchanging && outOfTries();
+  playWord.textContent = exchanging ? `Exchange (${exchangeSelection.size})` : mustSkip ? "End turn" : "Play word";
+  if (!exchanging && !mustSkip && result?.valid) {
     const points = document.createElement("span");
     points.className = "play-points";
     points.textContent = `+${result.score}`;
     playWord.append(points);
   }
-  playWord.disabled = drawingTiles() || !onlineCanAct() || (exchanging ? !exchangeSelection.size : !dictionary || !placements.length);
+  playWord.disabled = drawingTiles() || !onlineCanAct() || (exchanging ? !exchangeSelection.size
+    : !mustSkip && (!dictionary || !placements.length));
 }
 
 function announce(message, visible = false) {
@@ -2096,13 +2120,23 @@ function commit(nextState, drawnCount = 0, playedIndices = []) {
 $("play-word").addEventListener("click", () => {
   if (!onlineCanAct()) return;
   if (exchanging) return exchangeAction();
-  const result = evaluateMove(state, placements, dictionary);
+  if (outOfTries()) {
+    const head = onlineGame.head;
+    askConfirmation("You’re out of tries", "You’ve used all three tries, so this turn is skipped.", "End turn", () => skipMissedTurn(head));
+    return;
+  }
+  const result = evaluateDraft();
   if (!result.valid) {
     announce(result.error, true);
     return;
   }
   const action = { action: "play", fresh: Boolean(state.freshTilesUsed), placements: placements.map(tile => ({ ...tile })) };
   const head = onlineGame?.head;
+  if (state.hardcore) {
+    const { heading, description } = tryPrompt(result, TRIES_PER_TURN - currentMisses().length);
+    askConfirmation(heading, description, "Play word", () => tryHardcorePlay(action, head));
+    return;
+  }
   askConfirmation(`Play for ${result.score} points?`, `${result.words.join(", ")}. This ends your turn and sends it to your opponent.`, "Play word", () => {
     if (onlineGame) return commitOnlineTurn(action, head);
     const drawnCount = Math.min(7 - state.players[state.currentPlayer].rack.length + placements.length, state.bag.length);
@@ -2110,6 +2144,20 @@ $("play-word").addEventListener("click", () => {
     commit(playMove(state, placements, dictionary), drawnCount, playedIndices);
   });
 });
+function skipMissedTurn(head, reason = "") {
+  return commitOnlineTurn({ action: "miss", fresh: Boolean(state.freshTilesUsed) }, head,
+    { notice: `${reason} You’re out of tries, so your turn was skipped.`.trim(), noticeMs: 9000 });
+}
+async function tryHardcorePlay(action, head) {
+  if (!onlineCanAct() || onlineGame?.head !== head) {
+    throw new Error("The game changed. Review the board before trying again.");
+  }
+  const result = submitPlay(gameService.friends.owner, onlineGame.id, state, action.placements, dictionary);
+  if (result.valid) return commitOnlineTurn(action, head);
+  if (!result.left) return skipMissedTurn(head, result.message);
+  updatePreview();
+  announce(`${result.message} ${result.left === 1 ? "You have one last try." : `You have ${result.left} tries left.`}`, true);
+}
 function askConfirmation(heading, description, label, action, available = true) {
   $("confirm-heading").textContent = heading;
   $("confirm-description").textContent = description;
@@ -2503,7 +2551,7 @@ async function openOnlineBoard(game, result, navigationMode = "push") {
   await applyOnlineBoard(game, result, true);
 }
 
-async function commitOnlineTurn(action, expectedHead) {
+async function commitOnlineTurn(action, expectedHead, { notice = "", noticeMs = 3000 } = {}) {
   const service = gameService;
   const game = onlineGame;
   if (!service || !game || !onlineCanAct() || game.head !== expectedHead) {
@@ -2517,8 +2565,8 @@ async function commitOnlineTurn(action, expectedHead) {
     const result = await service.commitTurn(game.id, action, { expectedHead, expectedDraftHash: onlineDraftHash });
     if (onlineGame?.id === game.id && service === gameService) {
       clearDraft();
-      if (messageSent(result.item)) setOnlineBoardNotice("Turn sent.", { autoClearMs: 3000 });
-      else setOnlineBoardNotice("Turn saved but not sent. Go to Home, then View your games to retry.");
+      if (messageSent(result.item)) setOnlineBoardNotice(notice || "Turn sent.", { autoClearMs: noticeMs });
+      else setOnlineBoardNotice(`${notice} Turn saved but not sent. Go to Home, then View your games to retry.`.trim());
     }
   } catch (error) {
     if (onlineGame?.id === game.id && service === gameService) {
@@ -2979,7 +3027,7 @@ async function renderOnlineGames(version) {
         const ids = peerGames.get(game.peer);
         const number = ids.length > 1 ? `Game ${ids.indexOf(game.id) + 1}` : "";
         const status = gameCardStatus(game, owner, seen);
-        const sub = [number, game.state ? `Turn ${game.state.turn}` : "Game request"].filter(Boolean).join(" · ");
+        const sub = [number, game.state?.hardcore ? "Hardcore" : "", game.state ? `Turn ${game.state.turn}` : "Game request"].filter(Boolean).join(" · ");
         let detail = game.issue || (["invite", "alert"].includes(status.tone) ? status.detail : "");
         if (!game.issue && game.resignation) {
           detail = game.resignation.players.length > 1 ? "Several players resigned."
@@ -3007,6 +3055,9 @@ async function renderOnlineGames(version) {
           actions.push(ok);
         }
         if (game.status === "pending" && game.sayings?.length) detail = game.sayings.join(" ");
+        if (game.status === "pending" && game.state?.hardcore) {
+          detail = `${detail} Hardcore mode: you get three tries to play a real word each turn, or the turn is skipped.`.trim();
+        }
         previews.push({ title: `${number || "Game"} with ${name}`, detail: detail || status.detail,
           name, sub, group: status.group, tone: status.tone, pill: status.pill });
         if (game.state && game.head) {
@@ -3095,7 +3146,7 @@ $("online-game-form").addEventListener("submit", event => {
     scheduleOnlineGames();
     return;
   }
-  onlineAction("request", () => service.requestGame(friends));
+  onlineAction("request", () => service.requestGame(friends, { hardcore: $("online-game-hardcore").checked }));
 });
 
 function friendAction(label, action) {

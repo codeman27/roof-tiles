@@ -76,6 +76,16 @@ word's score. Each player gets five hints per game, at most one per turn, and a
 hint is not spent when nothing scores higher. Attempts and hints are saved only on this
 device and are not sent to other players. Using Fresh tiles clears the turn's
 best attempt and hint because the letters have changed.
+Hardcore mode is an option when starting a new game, and applies to everyone in it.
+Placed letters show only their potential points: the badge and tiles stay amber
+whether or not the word is real. Each turn allows three tries, with a warning
+before each one and "Last chance! Make sure it’s a word." before the third. A third
+miss skips the turn, which counts as a turn without points like a pass. Letters in
+an impossible position are still marked and never use a try; nor does a word that
+already failed this turn. Hints and star ratings are off because they would reveal
+real words. Misses are saved on this device before they are shown, so reloading does
+not restore tries; a modified client could still bypass this. Players need 0.6.1 or
+later to join a Hardcore game.
 Roof Tiles is online-only. Game details and instructions are under About.
 On first launch, create an account or restore an existing encrypted backup.
 After setup, Home welcomes you by name. Its Friends card opens the Friends screen, where you can share

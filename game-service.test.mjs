@@ -216,3 +216,22 @@ test("a player can resign while waiting and the friend is told they won", async 
   await assert.rejects(alice.games.commitTurn(game.id, { fresh: false, action: "pass" }), /not ready/);
   await assert.rejects(alice.games.resign(game.id), /in progress/);
 });
+
+test("a Hardcore invitation carries the mode to every player and shares a skipped turn", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  await alice.games.requestGame(bob.pubkey, { hardcore: true });
+  await alice.games.requestGame(bob.pubkey);
+  const invitations = (await bob.games.games()).games;
+  assert.deepEqual(new Set(invitations.map(game => game.state.hardcore)), new Set([true, undefined]));
+  for (const invitation of invitations) await bob.games.respondGame(invitation.id, "accept");
+  const hardcore = invitations.find(game => game.state.hardcore);
+  const normal = invitations.find(game => !game.state.hardcore);
+  await assert.rejects(alice.games.commitTurn(normal.id, { fresh: false, action: "miss" }), /Hardcore/);
+  await alice.games.commitTurn(hardcore.id, { fresh: false, action: "miss" });
+  const after = (await bob.games.games()).games.find(game => game.id === hardcore.id);
+  assert.deepEqual([after.status, after.state.currentPlayer, after.state.hardcore], ["active", 1, true]);
+});

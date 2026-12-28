@@ -1,7 +1,13 @@
-import { createGame, CURRENT_RULES, exchangeTiles, isValidState, passTurn, playMove, redrawTiles } from "./engine.mjs";
+import { createGame, CURRENT_RULES, exchangeTiles, isValidState, missTurn, passTurn, playMove, redrawTiles } from "./engine.mjs";
 
 export const RULES_VERSION = "roof-tiles-rules-v2";
-const ENGINE_RULES = new Map([["roof-tiles-rules-v1", 1], [RULES_VERSION, CURRENT_RULES]]);
+// A separate version stops older apps from joining a Hardcore game as if it were a normal one.
+export const HARDCORE_RULES_VERSION = "roof-tiles-rules-v2-hardcore";
+const ENGINE_RULES = new Map([
+  ["roof-tiles-rules-v1", { rules: 1, hardcore: false }],
+  [RULES_VERSION, { rules: CURRENT_RULES, hardcore: false }],
+  [HARDCORE_RULES_VERSION, { rules: CURRENT_RULES, hardcore: true }]
+]);
 export const supportsRules = version => ENGINE_RULES.has(version);
 
 function canonicalValue(value) {
@@ -50,16 +56,21 @@ function replayRandom(values) {
   };
 }
 
-export async function createInitialGame(names) {
+function createGameFor(rulesVersion, names, random) {
+  const { rules, hardcore } = ENGINE_RULES.get(rulesVersion);
+  return createGame(names, random, rules, hardcore);
+}
+
+export async function createInitialGame(names, rulesVersion = RULES_VERSION) {
   const random = [];
-  const state = createGame(names, recordingRandom(random));
+  const state = createGameFor(rulesVersion, names, recordingRandom(random));
   return { names: [...names], random, state, hash: await stateHash(state) };
 }
 
 export async function verifyInitialGame(initial, rulesVersion = RULES_VERSION) {
   if (!initial || !Array.isArray(initial.names) || typeof initial.hash !== "string") throw new Error("Invalid initial game.");
   const random = replayRandom(initial.random);
-  const expected = createGame(initial.names, random.random, ENGINE_RULES.get(rulesVersion));
+  const expected = createGameFor(rulesVersion, initial.names, random.random);
   random.finish();
   if (!isValidState(initial.state) || canonicalJson(expected) !== canonicalJson(initial.state)
     || await stateHash(expected) !== initial.hash) throw new Error("The initial game does not match its transcript.");
@@ -73,6 +84,7 @@ function applyAction(state, transcript, dictionary, random) {
   const working = transcript.fresh ? redrawTiles(state, random) : state;
   if (transcript.action === "play") return playMove(working, transcript.placements, dictionary);
   if (transcript.action === "pass") return passTurn(working);
+  if (transcript.action === "miss") return missTurn(working);
   if (transcript.action === "exchange") return exchangeTiles(working, transcript.rackIndices, random);
   throw new Error("Unsupported turn action.");
 }
