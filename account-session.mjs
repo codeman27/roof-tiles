@@ -92,7 +92,8 @@ export async function deleteAccountWithSession(lease, {
         const keys = [];
         for (let index = 0; index < storage.length; index++) {
           const key = storage.key(index);
-          if (key?.startsWith(`roof-tiles-draft-v1:${owner}:`)) keys.push(key);
+          if (key?.startsWith(`roof-tiles-draft-v1:${owner}:`)
+            || key?.startsWith(`roof-tiles-hints-v1:${owner}:`)) keys.push(key);
         }
         keys.push(
           `roof-tiles-inbox-v1:${owner}`,

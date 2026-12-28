@@ -1,7 +1,7 @@
 # Roof Tiles
 
-A calm, mobile-first online word game for friends with classic scoring, offline
-English word checking, touch/mouse tile dragging, and installable PWA support.
+A calm, mobile-first online word game for friends with offline English
+word checking, touch/mouse tile dragging, and installable PWA support.
 The app uses a single dark, warm "Lamplight" look: a felt card-table board under
 a soft lamp glow, ivory tiles, and amber highlights.
 New games use a 15-by-15 board with
@@ -11,8 +11,19 @@ Your opponent's card sits above the board and yours sits below it, beside your
 letters; the player whose turn it is gets a warm spotlight. Each card shows
 whose turn it is or that player's last completed word and its points, separate
 from their running total. This survives passes, exchanges, and reloads.
+Tap a card to list that player's past plays, then tap a play to see how it
+scored: each tile's points, letter and word multipliers, every crossing word,
+and any length bonus. Every tile on the board also shows its own points.
+Playing five letters from the shelf in one turn adds 10 points, six adds 20, and
+all seven adds 40. Tiles are worth 1 point (A E I O R S T), 2 (D L N U), 3 (G Y),
+4 (B F H P), 5 (M W), 6 (C K V), or 10 (J Q X Z); blanks are worth 0. Games
+started before 0.5.0 finish with their original tile points and length bonus
+(50 for seven letters only), because each turn is verified by replaying it.
+Players need 0.5.0 or later to open games created with the new scoring.
 Newly played tiles glint and send up a few embers, scores count up with a
 floating "+points" chip, and Play word shows the move's score once it is valid.
+Your own turns also earn a celebration: a sparkle at 15 points, confetti and a
+banner at 30, and full fireworks at 45. Reduced-motion mode shows only the banner.
 Tap any played board tile, even while waiting for your turn, to choose an across
 or down word and view its definition offline. If an exact spelling is missing, the app may show related
 forms or suggest possible base forms; some playable words have no definition.
@@ -25,6 +36,9 @@ area. Drag an empty part of the board to reach other squares. Recalling all
 unplayed letters or ending the turn restores the normal board size.
 The undo button beside Recall letters returns the most recently placed
 unplayed tile to its rack slot; press it repeatedly to recall earlier tiles.
+The shuffle button to the right of the rack rearranges the letters still on it
+to help spot new words, including while waiting for another player. It only
+changes the display order on this device; the order resets when the rack changes.
 Unplayed board tiles glow green for a valid move with a circular total-score
 badge, or clay red with an exclamation badge for an invalid move. The total
 includes crossing words and bonuses. Detailed feedback remains available to
@@ -45,6 +59,17 @@ Returned letters can reappear; at least seven tiles must be available between
 the rack and bag. Uses and draw progress are saved, including across reloads.
 Older games start with three uses per player, except that a Fresh tiles use on
 the current turn is counted; earlier uses were not recorded.
+The Hint button opens a pane with the best word tried this turn and its points;
+looking is free. A second button in the pane spends the hint, which marks one
+empty square on the board with a horizontal or vertical direction. A
+higher-scoring word runs through that square; the word, its letters, and its
+score stay secret. The
+hint aims halfway between the best attempt and the best possible score, so it
+improves as attempts do. The mark clears once an attempt matches the hinted
+word's score. Each player gets five hints per game, at most one per turn, and a
+hint is not spent when nothing scores higher. Attempts and hints are saved only on this
+device and are not sent to other players. Using Fresh tiles clears the turn's
+best attempt and hint because the letters have changed.
 Roof Tiles is online-only. Game details and instructions are under About.
 On first launch, create an account or restore an existing encrypted backup.
 After setup, Home welcomes you by name. Its Friends card opens the Friends screen, where you can share

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { createMessage, openMessage } from "./messaging.mjs";
-import { createTurn, RULES_VERSION } from "./turns.mjs";
+import { createTurn, RULES_VERSION, stateHash } from "./turns.mjs";
 import { deriveGames, DICTIONARY_HASH, hashDictionary, makeGameRequest } from "./game-history.mjs";
 
 const dictionary = new Set(["AT", "CAT"]);
@@ -49,6 +49,24 @@ test("games wait for a valid acceptance and keep separate ids for the same frien
   assert.equal(games.length, 2);
   assert.notEqual(games[0].id, games[1].id);
   assert.deepEqual(new Set(games.map(game => game.status)), new Set(["active", "pending"]));
+});
+
+test("games started under the previous rules stay playable with their original scoring", async () => {
+  const rules = "roof-tiles-rules-v1";
+  const { alice, bob, body } = await setup();
+  const { rules: _, ...state } = body.initial.state;
+  const initial = { ...body.initial, state, hash: await stateHash(state) };
+  const request = send(alice, bob, "game-request", { ...body, rules, initial });
+  const response = send(bob, alice, "game-response", {
+    gameId: body.gameId, requestId: request.id, initialHash: initial.hash, decision: "accept"
+  });
+  const turn = send(alice, bob, "turn", { gameId: body.gameId, requestId: request.id, rules, dictionary: DICTIONARY_HASH,
+    previousId: response.id, turnNumber: 1, turn: await createTurn(state, { fresh: false, action: "pass" }, dictionary) });
+  const delivery = new Map([[request.id, "sent"], [turn.id, "sent"]]);
+  const game = (await derive([request, response, turn], alice, bob, delivery))[0];
+  assert.deepEqual([game.status, game.rules, game.state.turn, game.state.rules], ["active", rules, 2, undefined]);
+  const relabeled = send(alice, bob, "game-request", { ...body, initial });
+  assert.equal((await derive([relabeled], alice, bob, new Map([[relabeled.id, "sent"]])))[0].status, "invalid");
 });
 
 test("verified turns advance in order and conflicting valid turns freeze the game", async () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, getBoardSize, getPremiums, getFreshTilesRemaining, wordsAt } from "./engine.mjs";
+import { createGame, evaluateMove, explainPlay, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, getBoardSize, getPoints, getPremiums, getFreshTilesRemaining, wordsAt } from "./engine.mjs";
 
 const dictionary = new Set(["CAT", "CATS", "AT", "AS", "TO", "CAR", "ART", "RAT", "CART", "RAIN", "READ", "RATE", "RETAINS", "DOG", "ZA", "AA"]);
 const tile = (letter, blank = false) => ({ letter, blank });
@@ -82,17 +82,17 @@ test("rack-out adjustments transfer every opponent's remaining tile value", () =
   state.bag = [];
   const ended = playMove(state, opening, dictionary);
   assert.equal(ended.over, true);
-  assert.equal(ended.players[0].score, 22);
+  assert.equal(ended.players[0].score, 28);
   assert.deepEqual(ended.players.slice(1).map(player => player.score), [-10, -1, -1]);
 });
 
 test("first word covers the center, scores double, and commits without mutation", () => {
   const state = fixture();
   const before = JSON.stringify(state);
-  assert.deepEqual(evaluateMove(state, opening, dictionary), { valid: true, error: "", score: 10, words: ["CAT"] });
+  assert.deepEqual(evaluateMove(state, opening, dictionary), { valid: true, error: "", score: 16, words: ["CAT"] });
   const next = playMove(state, opening, dictionary);
-  assert.equal(next.players[0].score, 10);
-  assert.deepEqual(next.players[0].lastPlay, { words: ["CAT"], score: 10 });
+  assert.equal(next.players[0].score, 16);
+  assert.deepEqual(next.players[0].lastPlay, { words: ["CAT"], score: 16 });
   assert.deepEqual(next.board[112], tile("A"));
   assert.equal(next.players[0].rack.length, 7);
   assert.equal(next.bag.length, state.bag.length - 3);
@@ -130,7 +130,7 @@ test("invalid inputs cannot overwrite, duplicate, or impersonate rack letters", 
 
 test("allows filling around existing letters and requires board connection", () => {
   const state = fixture("CT", { 112: "A" });
-  assert.equal(evaluateMove(state, [placement(111, 0, "C"), placement(113, 1, "T")], dictionary).score, 5);
+  assert.equal(evaluateMove(state, [placement(111, 0, "C"), placement(113, 1, "T")], dictionary).score, 8);
   assert.equal(evaluateMove(state, [placement(0, 0, "C"), placement(1, 1, "T")], dictionary).valid, false);
   assert.equal(evaluateMove(fixture("AT", { 14: "C" }), [placement(15, 0, "A"), placement(16, 1, "T")], dictionary).valid, false);
 });
@@ -140,37 +140,84 @@ test("single tile can score both axes, including each new-square premium", () =>
   const result = evaluateMove(state, [placement(112, 0, "A")], dictionary);
   assert.equal(result.valid, true);
   assert.deepEqual(result.words, ["CAT", "RAT"]);
-  assert.equal(result.score, 16);
+  assert.equal(result.score, 22);
   assert.equal(evaluateMove(state, [placement(112, 0, "A")], new Set(["CAT"])).valid, false);
 });
 
 test("existing premiums are not reused; multiple word scores are added independently", () => {
   const state = fixture("S", { 111: "C", 112: "A", 113: "T" });
-  assert.equal(evaluateMove(state, [placement(114, 0, "S")], dictionary).score, 6);
+  assert.equal(evaluateMove(state, [placement(114, 0, "S")], dictionary).score, 9);
   const crossed = fixture("AT", { 96: "C", 111: "C", 98: "A" });
   const result = evaluateMove(crossed, [placement(112, 0, "A"), placement(113, 1, "T")], new Set(["CAT", "AT"]));
   assert.equal(result.valid, true);
-  // CAT across center (10), AT vertically at column 9 (2).
-  assert.equal(result.score, 12);
+  // CAT across center (16), AT vertically at column 9 (2).
+  assert.equal(result.score, 18);
   assert.deepEqual(playMove(crossed, [placement(112, 0, "A"), placement(113, 1, "T")], new Set(["CAT", "AT"])).players[0].lastPlay,
-    { words: result.words, score: 12 });
+    { words: result.words, score: 18 });
 });
 
 test("blank letters score zero now and on subsequent turns", () => {
   const state = fixture("C?T");
-  assert.equal(evaluateMove(state, opening, dictionary).score, 8);
+  assert.equal(evaluateMove(state, opening, dictionary).score, 14);
   const next = playMove(state, opening, dictionary);
   assert.deepEqual(next.board[112], tile("A", true));
   next.players[1].rack = ["S"];
-  assert.equal(evaluateMove(next, [placement(114, 0, "S")], dictionary).score, 5);
+  assert.equal(evaluateMove(next, [placement(114, 0, "S")], dictionary).score, 8);
 });
 
 test("canonical corner triples, letter bonuses and seven-letter bonus", () => {
   const state = fixture("CAT", { 15: "A" });
-  assert.equal(evaluateMove(state, [placement(0, 0, "C"), placement(1, 1, "A"), placement(2, 2, "T")], new Set(["CAT", "CA"])).score, 27);
+  assert.equal(evaluateMove(state, [placement(0, 0, "C"), placement(1, 1, "A"), placement(2, 2, "T")], new Set(["CAT", "CA"])).score, 45);
   const bingo = fixture("RETAINS");
   const result = evaluateMove(bingo, [..."RETAINS"].map((letter, i) => placement(108 + i, i, letter)), dictionary);
-  assert.equal(result.score, 66);
+  assert.equal(result.score, 58);
+});
+
+test("playing five, six, or seven letters earns 10, 20, or 40, while older games keep only 50 for seven", () => {
+  const words = new Set(["RETA", "RETAI", "RETAIN", "RETAINS"]);
+  const legacy = fixture("RETAINS");
+  delete legacy.rules;
+  for (const [count, bonus, legacyBonus] of [[4, 0, 0], [5, 10, 0], [6, 20, 0], [7, 40, 50]]) {
+    const move = [..."RETAINS"].slice(0, count).map((letter, i) => placement(110 + i, i, letter));
+    for (const [state, expected] of [[fixture("RETAINS"), bonus], [legacy, legacyBonus]]) {
+      const play = explainPlay(playMove(state, move, words), move);
+      assert.equal(play.bonus, expected);
+      assert.equal(play.total, play.words[0].score + expected);
+      assert.equal(play.total, evaluateMove(state, move, words).score);
+    }
+  }
+  assert.equal(isValidState(createGame()), true);
+  assert.equal(isValidState({ ...createGame(), rules: 3 }), false);
+  assert.equal("rules" in createGame(["Sam", "Rose"], Math.random, 1), false);
+  assert.equal(playMove(fixture("CAT"), opening, dictionary).rules, 2);
+});
+
+test("tiles use the new points, while older games keep their original points in play and at the end", () => {
+  const table = { 0: "?", 1: "AEIORST", 2: "DLNU", 3: "GY", 4: "BFHP", 5: "MW", 6: "CKV", 10: "JQXZ" };
+  const expected = Object.fromEntries(Object.entries(table).flatMap(([points, letters]) => [...letters].map(letter => [letter, Number(points)])));
+  assert.deepEqual({ ...getPoints(createGame()) }, expected);
+  assert.equal(Object.keys(expected).length, 27);
+  const legacy = fixture("CAT");
+  delete legacy.rules;
+  legacy.bag = [];
+  legacy.players[1].rack = ["K"];
+  assert.equal(evaluateMove(legacy, opening, dictionary).score, 10);
+  assert.deepEqual(playMove(legacy, opening, dictionary).players.map(player => player.score), [15, -5]);
+});
+
+test("a play breakdown shows each word's tiles, new-square multipliers, and blanks", () => {
+  const state = fixture("SOA", { 111: "C", 112: tile("A", true), 113: "T" });
+  const move = [placement(114, 0, "S"), placement(129, 1, "O")];
+  const { words, bonus, total } = explainPlay(playMove(state, move, new Set(["CATS", "SO"])), move);
+  assert.equal(bonus, 0);
+  assert.deepEqual(words.map(({ word, sum, wordMultipliers, score }) => [word, sum, wordMultipliers, score]),
+    [["CATS", 8, [], 8], ["SO", 2, [], 2]]);
+  assert.deepEqual(words[0].tiles.map(tile => tile.points), [6, 0, 1, 1]);
+  assert.equal(total, 10);
+  const corner = fixture("CAT", { 15: "A" });
+  const triple = [placement(0, 0, "C"), placement(1, 1, "A"), placement(2, 2, "T")];
+  assert.deepEqual(explainPlay(playMove(corner, triple, new Set(["CAT", "CA"])), triple).words
+    .map(({ sum, wordMultipliers, score }) => [sum, wordMultipliers, score]), [[8, [3], 24], [7, [3], 21]]);
 });
 
 test("15 by 15 boards use the classic bonus layout", () => {
@@ -194,8 +241,8 @@ test("empty bag alone does not end play; rack-out transfers remaining points", (
   last.players[1].rack = ["Z", "?"];
   const ended = playMove(last, opening, dictionary);
   assert.equal(ended.over, true);
-  assert.equal(ended.players[0].score, 20);
-  assert.deepEqual(ended.players[0].lastPlay, { words: ["CAT"], score: 10 });
+  assert.equal(ended.players[0].score, 26);
+  assert.deepEqual(ended.players[0].lastPlay, { words: ["CAT"], score: 16 });
   assert.equal(ended.players[1].score, -10);
   assert.equal(last.players[1].score, 0);
 });
@@ -208,7 +255,7 @@ test("six scoreless turns deduct racks once and reject subsequent actions", () =
   assert.equal(state.over, false);
   state = passTurn(state);
   assert.equal(state.over, true);
-  assert.deepEqual(state.players.map(player => player.score), [-5, -10]);
+  assert.deepEqual(state.players.map(player => player.score), [-8, -10]);
   assert.throws(() => passTurn(state));
   assert.throws(() => exchangeTiles(state, [0]));
   assert.throws(() => playMove(state, opening, dictionary));
@@ -359,7 +406,7 @@ test("last plays belong to each player and survive passes, exchanges and reloads
   let state = playMove(fixture(), opening, dictionary);
   state.players[1].rack = ["S"];
   state = playMove(state, [placement(114, 0, "S")], dictionary);
-  const expected = [{ words: ["CAT"], score: 10 }, { words: ["CATS"], score: 6 }];
+  const expected = [{ words: ["CAT"], score: 16 }, { words: ["CATS"], score: 9 }];
   assert.deepEqual(state.players.map(player => player.lastPlay), expected);
   state = passTurn(state);
   state = exchangeTiles(state, [0], () => .5);
@@ -390,15 +437,15 @@ test("11 by 11 games score openings and crossings using the smaller board", () =
   const state = fixture("CATRAIN");
   state.board = Array(121).fill(null);
   const move = [placement(59, 0, "C"), placement(60, 1, "A"), placement(61, 2, "T")];
-  assert.deepEqual(evaluateMove(state, move, dictionary), { valid: true, error: "", score: 10, words: ["CAT"] });
+  assert.deepEqual(evaluateMove(state, move, dictionary), { valid: true, error: "", score: 16, words: ["CAT"] });
   const vertical = [placement(49, 0, "C"), placement(60, 1, "A"), placement(71, 2, "T")];
-  assert.equal(evaluateMove(state, vertical, dictionary).score, 10);
+  assert.equal(evaluateMove(state, vertical, dictionary).score, 16);
   state.board[59] = tile("C");
   state.board[61] = tile("T");
   state.board[49] = tile("R");
   state.board[71] = tile("T");
   assert.deepEqual(evaluateMove(state, [placement(60, 1, "A")], dictionary),
-    { valid: true, error: "", score: 16, words: ["CAT", "RAT"] });
+    { valid: true, error: "", score: 22, words: ["CAT", "RAT"] });
 });
 
 test("smaller board bounds, center, row edges, and seven-letter bonuses are enforced", () => {
@@ -413,7 +460,7 @@ test("smaller board bounds, center, row edges, and seven-letter bonuses are enfo
   assert.equal(evaluateMove(state, [placement(11, 1, "A"), placement(12, 2, "T")], dictionary).valid, false);
   const bingo = fixture("RETAINS");
   bingo.board = Array(121).fill(null);
-  assert.equal(evaluateMove(bingo, [..."RETAINS"].map((letter, i) => placement(57 + i, i, letter)), dictionary).score, 68);
+  assert.equal(evaluateMove(bingo, [..."RETAINS"].map((letter, i) => placement(57 + i, i, letter)), dictionary).score, 60);
 });
 
 test("existing 11 by 11 inventory, blanks, saves, and symmetric bonuses stay valid", () => {
@@ -430,7 +477,7 @@ test("existing 11 by 11 inventory, blanks, saves, and symmetric bonuses stay val
   state.players[1].rack = take("DOGSEAT");
   state.bag = pool;
   state = playMove(state, [placement(59, 0, "C"), placement(60, 1, "A"), placement(61, 2, "T")], dictionary);
-  assert.equal(state.players[0].score, 8);
+  assert.equal(state.players[0].score, 14);
   assert.deepEqual(state.board[60], tile("A", true));
   assert.equal(isValidState(JSON.parse(JSON.stringify(state))), true);
   state = exchangeTiles(state, [0, 1]);

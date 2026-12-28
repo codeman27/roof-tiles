@@ -1,7 +1,7 @@
 import { readMessages } from "./inbox.mjs";
 import { messageSent, queueMessage, readOutbox } from "./outbox.mjs";
 import { deriveGames, DICTIONARY_HASH, makeGameRequest } from "./game-history.mjs";
-import { createFreshDraft, createTurn, createTurnFromDraft, RULES_VERSION, verifyFreshDraft } from "./turns.mjs";
+import { createFreshDraft, createTurn, createTurnFromDraft, verifyFreshDraft } from "./turns.mjs";
 import { readDraft, writeDraft } from "./draft-store.mjs";
 import { makeChatBody } from "./chat.mjs";
 
@@ -84,7 +84,7 @@ export class GameService {
         ? await createTurnFromDraft(game.state, saved.draft, action, this.dictionary)
         : await createTurn(game.state, action, this.dictionary);
       return queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner), "turn", {
-        gameId: game.id, requestId: game.requestId, rules: RULES_VERSION, dictionary: DICTIONARY_HASH,
+        gameId: game.id, requestId: game.requestId, rules: game.rules, dictionary: DICTIONARY_HASH,
         previousId: game.head, turnNumber: game.state.turn, turn
       }, { storage: this.friends.storage, locks: this.friends.locks });
     });
@@ -104,7 +104,7 @@ export class GameService {
         throw new Error("Check for game updates before resigning.");
       }
       return queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner), "resign", {
-        gameId: game.id, requestId: game.requestId, rules: RULES_VERSION, dictionary: DICTIONARY_HASH,
+        gameId: game.id, requestId: game.requestId, rules: game.rules, dictionary: DICTIONARY_HASH,
         previousId: game.head, turnNumber: game.state.turn
       }, { storage: this.friends.storage, locks: this.friends.locks });
     });

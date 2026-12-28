@@ -91,7 +91,7 @@ test("renderBoard explicitly sets tabindex=0 on the focused newly created button
     state: { board: [null, { letter: "A", blank: false }, null, null], players: [{ rack: [] }], currentPlayer: 0 },
     focusedCell: 1,
     placements: [],
-    POINTS: { A: 1 },
+    getPoints: () => ({ A: 1 }),
     lastPlayedTurn: () => null,
     animatePlayedTiles: () => {},
     animateLastPlayCallout: () => {},
@@ -198,7 +198,7 @@ test("renderBoard marks only the last played non-draft tiles with last-play clas
     },
     focusedCell: 0,
     placements: [{ index: 2, rackIndex: 0, letter: "T" }],
-    POINTS: { C: 3, A: 1, T: 1 },
+    getPoints: () => ({ C: 3, A: 1, T: 1 }),
     lastPlayedTurn: () => ({ key: "g1:t1", indices: [1], byOpponent: true }),
     animatePlayedTiles: () => {},
     animateLastPlayCallout: () => {},
@@ -517,6 +517,8 @@ test("player plays popover toggles, switches players, drag-scrolls, and closes o
     openPlayerPlaysIndex: null,
     openPlayerPlaysGameKey: null,
     playsListDrag: null,
+    playsListDragged: false,
+    expandedPlayTurn: null,
     suppressNextDismissClick: false,
     localPlayerIndex: () => 0,
     boardMotionKey: () => "g1",
@@ -568,3 +570,70 @@ test("player plays popover toggles, switches players, drag-scrolls, and closes o
   assert.equal(card0.focused, true);
 });
 
+
+test("a play's scoring steps spell out letter and word multipliers", () => {
+  const steps = word => {
+    const ctx = vm.createContext({ $: () => null, document: { addEventListener() {} }, word });
+    vm.runInContext(playerPlaysSource, ctx);
+    return [...vm.runInContext("wordScoreSteps(word)", ctx)];
+  };
+  const tiles = [{ points: 3, multiplier: 1 }, { points: 1, multiplier: 2 }, { points: 0, multiplier: 1 }];
+  assert.deepEqual(steps({ tiles, sum: 5, wordMultipliers: [], score: 5 }), ["3 + 1×2 + 0 = 5"]);
+  assert.deepEqual(steps({ tiles, sum: 5, wordMultipliers: [2, 3], score: 30 }),
+    ["3 + 1×2 + 0 = 5", "Double word and Triple word: 5 × 2 × 3 = 30"]);
+});
+
+const shuffleStart = source.indexOf("function shuffleRackOrder(");
+const shuffleEnd = source.indexOf("\nfunction movableRackIndices(", shuffleStart);
+assert.ok(shuffleStart >= 0 && shuffleEnd > shuffleStart, "shuffleRackOrder helper must be present");
+const shuffleRackOrder = vm.runInThisContext(`(${source.slice(shuffleStart, shuffleEnd)})`);
+
+test("shuffling visibly rearranges loose letters without losing or moving placed ones", () => {
+  const order = [0, 1, 2, 3, 4, 5, 6];
+  const letters = ["A", "A", "B", "C", "?", "D", "E"];
+  for (let run = 0; run < 200; run++) {
+    const next = shuffleRackOrder(order, letters, [0, 1, 3, 4, 6]);
+    assert.deepEqual([...next].sort(), order);
+    assert.equal(next[2], 2);
+    assert.equal(next[5], 5);
+    assert.notEqual(next.map(index => letters[index]).join(""), letters.join(""));
+  }
+  assert.deepEqual(order, [0, 1, 2, 3, 4, 5, 6]);
+});
+
+test("shuffling leaves identical or single letters alone", () => {
+  const order = [0, 1, 2, 3, 4, 5, 6];
+  assert.deepEqual(shuffleRackOrder(order, ["A", "A", "A"], [0, 1, 2]), order);
+  assert.deepEqual(shuffleRackOrder(order, ["A", "B"], [1]), order);
+});
+
+const ownPlayStart = source.indexOf("function celebrateOwnPlay(");
+const ownPlayEnd = source.indexOf("\n// Warm sparks drift up", ownPlayStart);
+assert.ok(ownPlayStart >= 0 && ownPlayEnd > ownPlayStart, "celebrateOwnPlay helper must be present");
+
+test("only the player's own scoring plays are celebrated", () => {
+  const celebrated = ({ author = "me", action = "play", score = 32, screen = "board" }) => {
+    const calls = [];
+    vm.runInNewContext(`${source.slice(ownPlayStart, ownPlayEnd)}\ncelebrateOwnPlay([0])`, {
+      onlineGame: { turns: [{ author, body: { turn: { transcript: { action } } } }] },
+      gameService: { friends: { owner: "me" } },
+      state: { players: [{ lastPlay: { score } }] },
+      activeScreen: screen,
+      document: { hidden: false },
+      localPlayerIndex: () => 0,
+      boardMotionKey: () => "g1",
+      motionAllowed: () => true,
+      PLAYED_TILE_MS: 360,
+      celebrationLevel: value => value >= 15 ? 1 : 0,
+      celebrate: (level, options) => calls.push(options.score),
+      setTimeout: callback => callback(),
+      $: () => ({ children: [{ getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) }] })
+    });
+    return calls;
+  };
+  assert.deepEqual(celebrated({}), [32]);
+  assert.deepEqual(celebrated({ author: "friend" }), []);
+  assert.deepEqual(celebrated({ action: "exchange" }), []);
+  assert.deepEqual(celebrated({ score: 9 }), []);
+  assert.deepEqual(celebrated({ screen: "home" }), []);
+});

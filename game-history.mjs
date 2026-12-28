@@ -1,4 +1,4 @@
-import { createInitialGame, RULES_VERSION, verifyInitialGame, verifyTurn } from "./turns.mjs";
+import { createInitialGame, RULES_VERSION, supportsRules, verifyInitialGame, verifyTurn } from "./turns.mjs";
 
 export const DICTIONARY_HASH = "f92fa576bcaeee0368fe7212d05e1998543ee898999db200f68d0bd12f43b025";
 const KEY = /^[0-9a-f]{64}$/;
@@ -69,7 +69,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
     const peers = players.filter(key => key !== owner);
     const peer = peers[0];
     const game = {
-      id: body.gameId, requestId: request.id, peer, players,
+      id: body.gameId, requestId: request.id, rules: body.rules, peer, players,
       status: "pending", state: null, initialState: null, acceptanceId: null, head: null,
       turns: [], responses: [], sayings: body.sayings, canRespond: false, issue: ""
     };
@@ -98,7 +98,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       game.issue = "This invitation has invalid game sayings.";
       continue;
     }
-    if (body.rules !== RULES_VERSION || body.dictionary !== DICTIONARY_HASH || dictionaryHash !== DICTIONARY_HASH) {
+    if (!supportsRules(body.rules) || body.dictionary !== DICTIONARY_HASH || dictionaryHash !== DICTIONARY_HASH) {
       game.status = "incompatible";
       game.issue = "This game uses a different rules or dictionary version.";
       continue;
@@ -109,7 +109,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       continue;
     }
     try {
-      game.state = await verifyInitialGame(body.initial);
+      game.state = await verifyInitialGame(body.initial, body.rules);
       game.initialState = game.state;
       if (game.state.players.length !== players.length) {
         throw new Error("The initial board does not match the invited players.");
@@ -158,11 +158,11 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
     game.status = "active";
     const pending = all.filter(message => message.type === "turn"
       && message.body?.gameId === game.id && message.body?.requestId === request.id
-      && message.body?.rules === RULES_VERSION && message.body?.dictionary === DICTIONARY_HASH
+      && message.body?.rules === body.rules && message.body?.dictionary === DICTIONARY_HASH
       && game.players.includes(message.author) && addressedToOtherPlayers(message, game.players));
     const resignations = all.filter(message => message.type === "resign"
       && message.body?.gameId === game.id && message.body?.requestId === request.id
-      && message.body?.rules === RULES_VERSION && message.body?.dictionary === DICTIONARY_HASH
+      && message.body?.rules === body.rules && message.body?.dictionary === DICTIONARY_HASH
       && game.players.includes(message.author) && addressedToOtherPlayers(message, game.players));
     const used = new Set();
     const positions = [{ head: game.head, state: game.state, turns: 0 }];

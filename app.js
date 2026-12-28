@@ -1,4 +1,4 @@
-import { BOARD_SIZE, FRESH_TILES_PER_GAME, POINTS, getBoardSize, getPremiums, getFreshTilesRemaining, createGame, evaluateMove, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, wordsAt } from "./engine.mjs";
+import { BOARD_SIZE, FRESH_TILES_PER_GAME, getPoints, getBoardSize, getPremiums, getFreshTilesRemaining, createGame, evaluateMove, explainPlay, playMove, passTurn, exchangeTiles, redrawTiles, isValidState, wordsAt } from "./engine.mjs";
 import { findDefinitions, findWiktionaryDefinitions } from "./definitions.mjs";
 import { checkRelay } from "./relay-check.mjs";
 import { PROFILE_KEY, PROFILE_RELAYS, readProfile, registerProfile, normalizeFriendCode, findFriend, publicKeyCode, verifyFriendKey } from "./identity.mjs";
@@ -16,6 +16,8 @@ import { deleteAccountWithSession, openAccountSession, restoreWithSession } from
 import QRCode from "qrcode";
 import { PAIRING_KIND, createPairingOffer, createPairingJoin, pairingTranscript, createPairingApproval, openPairingApproval } from "./pairing.mjs";
 import { NOTIFICATION_PREFERENCE, notificationForMessage } from "./notifications.mjs";
+import { HINTS_PER_GAME, hintStatus, readHints, recordAttempt, useHint } from "./hints.mjs";
+import { celebrate, celebrationLevel, stopCelebration } from "./celebration.mjs";
 
 const $ = id => document.getElementById(id);
 const boardViewport = document.querySelector(".board-viewport");
@@ -117,6 +119,8 @@ let placements = [];
 let selected = null;
 let exchanging = false;
 let exchangeSelection = new Set();
+let rackOrder = [0, 1, 2, 3, 4, 5, 6];
+let rackOrderKey = "";
 let activeScreen = bootSnapshot ? "home" : "onboarding";
 let accountRequired = !bootSnapshot;
 let startupSettled = false;
@@ -163,6 +167,8 @@ const localPlayHistory = new Map();
 let openPlayerPlaysIndex = null;
 let openPlayerPlaysGameKey = null;
 let playsListDrag = null;
+let playsListDragged = false;
+let expandedPlayTurn = null;
 let suppressNextDismissClick = false;
 let boardLastPlayReveal = null;
 let lastPlayCalloutKey = null;
@@ -291,7 +297,10 @@ function animatePlayedTiles(board, lastPlay = null) {
   if (boardSnapshot?.key === key && boardSnapshot.letters.length === letters.length) {
     const added = letters.flatMap((letter, index) => letter && !boardSnapshot.letters[index] ? [index] : []);
     const handledByCallout = Boolean(lastPlay?.byOpponent && lastPlay.key !== lastPlayCalloutKey);
-    if (added.length && !handledByCallout) boardArrivals = { key, start: now, indices: added };
+    if (added.length && !handledByCallout) {
+      boardArrivals = { key, start: now, indices: added };
+      celebrateOwnPlay(added);
+    }
   }
   boardSnapshot = { key, letters };
   if (!motionAllowed() || boardArrivals?.key !== key) return;
@@ -360,6 +369,24 @@ function animateLastPlayCallout(board, lastPlay) {
   });
 }
 
+function celebrateOwnPlay(indices) {
+  const turn = onlineGame?.turns?.at(-1);
+  if (activeScreen !== "board" || document.hidden || !turn || turn.author !== gameService?.friends.owner
+    || turn.body?.turn?.transcript?.action !== "play") return;
+  const score = state.players[localPlayerIndex()].lastPlay?.score ?? 0;
+  const level = celebrationLevel(score);
+  if (!level) return;
+  const key = boardMotionKey();
+  // Wait for the tiles to land and the board to settle at its normal size.
+  setTimeout(() => {
+    if (activeScreen !== "board" || document.hidden || boardMotionKey() !== key) return;
+    const origins = indices.map(index => $("board").children[index]?.getBoundingClientRect())
+      .filter(rect => rect?.width)
+      .map(rect => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }));
+    celebrate(level, { origins, score, still: !motionAllowed() });
+  }, motionAllowed() ? PLAYED_TILE_MS : 0);
+}
+
 // Warm sparks drift up from freshly played tiles, like embers off the lamp.
 function releaseEmbers(index) {
   const cell = $("board").children[index];
@@ -408,12 +435,15 @@ function animateScoreGain(card, score, { from, to }, elapsed) {
   card.append(chip);
 }
 const RULES = [
-  ["Place your letters", "Tap a rack letter, then a board square, or drag it there. The board zooms in after your first letter; drag an empty area to see the rest. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile to recall it, use the undo button to recall letters one at a time, or use Recall letters to take them all back. Your first word must cross the center star and have at least two letters."],
+  ["Place your letters", "Tap a rack letter, then a board square, or drag it there. The board zooms in after your first letter; drag an empty area to see the rest. Drag unplayed letters to another square or back to the shelf. Tap an unplayed tile to recall it, use the undo button to recall letters one at a time, or use Recall letters to take them all back. Use the shuffle button beside your letters to rearrange them and spot new words. Your first word must cross the center star and have at least two letters."],
   ["Build on a word", "Place your new letters in one row or column, without gaps. Connect to a letter already played. Every word you make, including crossing words, is checked before you play."],
-  ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Use all seven letters for 50 extra points. Blanks keep their chosen letter and always score zero."],
+  ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Playing five letters from your shelf in one turn adds 10 points, six adds 20, and all seven adds 40. Blanks keep their chosen letter and always score zero."],
+  ["Tile points", "1 point: A, E, I, O, R, S, T. 2 points: D, L, N, U. 3 points: G, Y. 4 points: B, F, H, P. 5 points: M, W. 6 points: C, K, V. 10 points: J, Q, X, Z. Blanks: 0. Games started before version 0.5.0 keep their original tile points and a bonus of 50 for seven letters only."],
+  ["See how a word scored", "Tap a player’s score card to see their past words, then tap a word to see each tile’s points, any letter or word multipliers, and any bonus for playing five or more letters. Every tile on the board also shows its own points."],
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other players’ remaining letter points are deducted and given to that player. Three rounds without points also end play, with each player’s remaining letters deducted."],
+  ["Hints", "Tap Hint to see the best word you’ve tried this turn and its points; looking is free. To use a hint, choose Find a better word. It marks an empty square on the board, and a higher-scoring word runs through it in the direction of the arrows; finding that word is up to you. You get five hints per game, at most one per turn. The better your best try, the better the hint."],
   ["Keep your letters private", "Going home or switching apps hides your letters and recalls unplayed placements. Online games send completed turns, not individual placements. The game data is encrypted from relays, but a technically curious opponent could inspect both racks and the bag."]
 ];
 
@@ -479,6 +509,7 @@ function hideLetters() {
   confirmAction = null;
   $("confirm-dialog").close();
   $("blank-dialog").close();
+  $("hint-dialog").close();
   $("word-dialog").close();
   if ($("game-menu-dialog").open) closeNavigationDialog("game-menu-dialog");
   render();
@@ -498,6 +529,7 @@ function showScreen(name, navigationMode = "push") {
   }
   if (activeScreen === "board" && name !== "board") {
     hideLetters();
+    stopCelebration();
     lastPlayCalloutKey = null;
     boardLastPlayReveal = null;
   }
@@ -836,7 +868,9 @@ function playerWordPlays(playerIndex) {
       if (turn?.author !== playerKey || turn?.body?.turn?.transcript?.action !== "play") continue;
       const play = turn.body?.turn?.state?.players?.[playerIndex]?.lastPlay;
       if (!play || !Array.isArray(play.words) || !play.words.length || !Number.isFinite(play.score)) continue;
-      plays.push({ turn: turn.body?.turnNumber ?? null, words: [...play.words], score: play.score });
+      const placements = turn.body.turn.transcript.placements;
+      const details = Array.isArray(placements) ? explainPlay(turn.body.turn.state, placements) : undefined;
+      plays.push({ turn: turn.body?.turnNumber ?? null, words: [...play.words], score: play.score, details });
     }
     return plays.reverse();
   }
@@ -847,8 +881,61 @@ function playerWordPlays(playerIndex) {
   return fallback?.words?.length ? [{ turn: null, words: [...fallback.words], score: fallback.score }] : [];
 }
 
+// Spell out the arithmetic, such as "3 + 1×2 + 1 = 6" and then "6 × 2 = 12" for a double word.
+function wordScoreSteps({ tiles, sum, wordMultipliers, score }) {
+  const letters = tiles.map(({ points, multiplier }) => multiplier > 1 ? `${points}×${multiplier}` : points).join(" + ");
+  const steps = [`${letters} = ${sum}`];
+  if (wordMultipliers.length) {
+    steps.push(`${wordMultipliers.map(value => value === 2 ? "Double word" : "Triple word").join(" and ")}: ${[sum, ...wordMultipliers].join(" × ")} = ${score}`);
+  }
+  return steps;
+}
+
+function renderPlayDetails({ words, lettersPlayed, bonus, total }) {
+  const element = (tag, className, text = "") => {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+  };
+  const row = (className, label, points) => {
+    const node = element("div", className);
+    node.append(element("span", "", label), element("strong", "", points));
+    return node;
+  };
+  const details = element("div", "play-details");
+  for (const word of words) {
+    const tiles = element("div", "score-tiles");
+    tiles.setAttribute("aria-hidden", "true");
+    for (const { letter, points, multiplier } of word.tiles) {
+      const tile = element("span", "score-tile", letter);
+      tile.append(element("small", "", String(points)));
+      if (multiplier > 1) tile.append(element("em", multiplier > 2 ? "triple" : "", `${multiplier}L`));
+      tiles.append(tile);
+    }
+    for (const value of word.wordMultipliers) tiles.append(element("span", `score-word-bonus${value > 2 ? " triple" : ""}`, `${value}W`));
+    details.append(row("score-word", word.word, String(word.score)), tiles);
+    for (const step of wordScoreSteps(word)) details.append(element("p", "score-step", step));
+  }
+  if (bonus) details.append(row("score-bonus", `${lettersPlayed} letters from your shelf`, `+${bonus}`));
+  if (words.length > 1 || bonus) details.append(row("score-total", "Total", String(total)));
+  return details;
+}
+
+function togglePlayDetails(turn) {
+  const list = $("player-plays-list");
+  const { scrollTop } = list;
+  expandedPlayTurn = expandedPlayTurn === turn ? null : turn;
+  renderPlayerPlaysPopover();
+  list.scrollTop = scrollTop;
+  const button = list.querySelector(`[data-turn="${turn}"]`);
+  button.focus({ preventScroll: true });
+  if (expandedPlayTurn === turn) button.parentElement.scrollIntoView({ block: "nearest" });
+}
+
 function closePlayerPlays() {
   openPlayerPlaysIndex = null;
+  expandedPlayTurn = null;
   openPlayerPlaysGameKey = null;
   playsListDrag = null;
   const popover = $("player-plays-popover");
@@ -888,7 +975,17 @@ function renderPlayerPlaysPopover({ resetScroll = false } = {}) {
     const points = document.createElement("span");
     points.className = "play-points";
     points.textContent = `+${play.score}`;
-    item.append(words, points);
+    if (play.details) {
+      const expanded = expandedPlayTurn === play.turn;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "play-toggle";
+      button.dataset.turn = play.turn;
+      button.setAttribute("aria-expanded", String(expanded));
+      button.append(words, points);
+      item.append(button);
+      if (expanded) item.append(renderPlayDetails(play.details));
+    } else item.append(words, points);
     list.append(item);
   }
   empty.hidden = plays.length > 0;
@@ -910,20 +1007,27 @@ function togglePlayerPlays(playerIndex) {
     return;
   }
   openPlayerPlaysIndex = playerIndex;
+  expandedPlayTurn = null;
   openPlayerPlaysGameKey = boardMotionKey();
   renderPlayerPlaysPopover({ resetScroll: true });
 }
 
 $("player-plays-list")?.addEventListener("pointerdown", event => {
   const list = $("player-plays-list");
+  playsListDragged = false;
   if (!list || event.pointerType !== "mouse" || event.button !== 0 || list.scrollHeight <= list.clientHeight + 1) return;
   playsListDrag = { pointerId: event.pointerId, startY: event.clientY, startScrollTop: list.scrollTop };
-  list.setPointerCapture?.(event.pointerId);
-  list.classList.add("dragging");
 });
 $("player-plays-list")?.addEventListener("pointermove", event => {
   const list = $("player-plays-list");
   if (!list || !playsListDrag || event.pointerId !== playsListDrag.pointerId) return;
+  // Capture only once dragging starts; capturing on press would swallow clicks on a word.
+  if (!playsListDragged) {
+    if (Math.abs(event.clientY - playsListDrag.startY) < 5) return;
+    playsListDragged = true;
+    list.setPointerCapture?.(event.pointerId);
+    list.classList.add("dragging");
+  }
   list.scrollTop = playsListDrag.startScrollTop - (event.clientY - playsListDrag.startY);
 });
 function endPlaysListDrag(event) {
@@ -935,6 +1039,10 @@ function endPlaysListDrag(event) {
 }
 $("player-plays-list")?.addEventListener("pointerup", endPlaysListDrag);
 $("player-plays-list")?.addEventListener("pointercancel", endPlaysListDrag);
+$("player-plays-list")?.addEventListener("click", event => {
+  const button = event.target.closest(".play-toggle");
+  if (button && !playsListDragged) togglePlayDetails(Number(button.dataset.turn));
+});
 
 document.addEventListener("pointerdown", event => {
   if (openPlayerPlaysIndex === null) return;
@@ -976,6 +1084,7 @@ function render() {
   $("pass-turn").disabled = needsHandoff || state?.over || exchanging || drawingTiles();
   $("swap-tiles").disabled = needsHandoff || state?.over || drawingTiles();
   updateFreshTilesControl();
+  updateHintControl();
   $("rack").replaceChildren();
   $("board").replaceChildren();
   $("board").inert = drawingTiles();
@@ -1124,7 +1233,7 @@ function renderBoard({ deferZoom = false } = {}) {
       if (isLastPlay) className += " last-play";
       if (tile.blank) className += " blank-tile";
       label = tile.letter;
-      pointsText = String(tile.blank ? 0 : POINTS[tile.letter]);
+      pointsText = String(tile.blank ? 0 : getPoints(state)[tile.letter]);
       ariaLabel = `${coordinate}: ${tile.blank ? "blank as " : ""}${tile.letter}${draft ? ", unplayed; tap to recall" : `${isLastPlay ? ", last played" : ", played"}; tap to look up words`}`;
     } else {
       if (premium.word > 1) className += " word-bonus";
@@ -1193,6 +1302,27 @@ function animateZoom(oldRect) {
   ], { duration: BOARD_ZOOM_MS, easing: MOTION_EASE });
 }
 
+// Shuffling only changes where letters appear; turns still refer to the original rack positions.
+function shuffleRackOrder(order, letters, movable, random = Math.random) {
+  const slots = order.flatMap((rackIndex, slot) => movable.includes(rackIndex) ? [slot] : []);
+  if (new Set(movable.map(index => letters[index])).size < 2) return order;
+  const next = [...order];
+  for (let attempt = 0; attempt < 20; attempt++) {
+    for (let i = slots.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [next[slots[i]], next[slots[j]]] = [next[slots[j]], next[slots[i]]];
+    }
+    if (slots.some(slot => letters[next[slot]] !== letters[order[slot]])) break;
+  }
+  return next;
+}
+
+function movableRackIndices() {
+  const playerIndex = localPlayerIndex();
+  const placed = new Set(placements.map(tile => tile.rackIndex));
+  return state.players[playerIndex].rack.map((_, index) => index).filter(index => !placed.has(index));
+}
+
 function renderRack() {
   clearTileFlights();
   cancelTileDrag();
@@ -1205,7 +1335,12 @@ function renderRack() {
   $("rack").inert = drawing;
   $("board").inert = drawing;
   document.querySelector(".turn-actions").inert = drawing;
-  for (let rackIndex = 0; rackIndex < 7; rackIndex++) {
+  const orderKey = `${boardMotionKey()}:${letters.join("")}`;
+  if (rackOrderKey !== orderKey) {
+    rackOrderKey = orderKey;
+    rackOrder = [0, 1, 2, 3, 4, 5, 6];
+  }
+  for (const rackIndex of rackOrder) {
     const letter = letters[rackIndex];
     if (!letter || rackIndex >= letters.length - pendingDraws[playerIndex]
       || placements.some(tile => tile.rackIndex === rackIndex)) {
@@ -1220,11 +1355,11 @@ function renderRack() {
     button.className = "rack-tile";
     button.disabled = !canEdit;
     button.dataset.rackIndex = rackIndex;
-    button.setAttribute("aria-label", `${letter === "?" ? "Blank" : letter}, ${POINTS[letter]} points`);
+    button.setAttribute("aria-label", `${letter === "?" ? "Blank" : letter}, ${getPoints(state)[letter]} ${getPoints(state)[letter] === 1 ? "point" : "points"}`);
     button.setAttribute("aria-pressed", String(exchanging ? exchangeSelection.has(rackIndex) : selected === rackIndex));
     button.textContent = letter === "?" ? "◇" : letter;
     const score = document.createElement("small");
-    score.textContent = POINTS[letter];
+    score.textContent = getPoints(state)[letter];
     score.setAttribute("aria-hidden", "true");
     button.append(score);
     button.addEventListener("click", () => {
@@ -1252,6 +1387,7 @@ function renderRack() {
   $("board-clear").textContent = exchanging ? "Cancel exchange" : "Recall letters";
   $("board-clear").disabled = drawing || !canEdit || (!exchanging && !placements.length);
   $("undo-letter").disabled = exchanging || drawing || !placements.length;
+  $("shuffle-rack").disabled = drawing || new Set(movableRackIndices().map(index => letters[index])).size < 2;
   $("pass-turn").disabled = exchanging || drawing || !onlineCanAct();
   $("swap-tiles").disabled = drawing || !onlineCanAct();
   updateFreshTilesControl();
@@ -1274,6 +1410,58 @@ function updateFreshTilesControl() {
       : used ? "Already used this turn."
         : tooFew ? "At least seven tiles must be available in your rack and the bag."
           : "Once per turn, up to three times per game. Your turn continues.";
+}
+
+function currentHints() {
+  if (!onlineGame || !state || !gameService) return null;
+  return hintStatus(readHints(gameService.friends.owner, onlineGame.id), state);
+}
+
+function updateHintControl() {
+  const status = onlineCanEdit() ? currentHints() : null;
+  const remaining = (status ?? currentHints())?.remaining ?? HINTS_PER_GAME;
+  $("hint").disabled = !status || locked || state.over || drawingTiles() || exchanging || !dictionary;
+  $("hint").classList.toggle("exhausted", !remaining && !status?.hint);
+  $("hint-count").textContent = remaining;
+  $("hint-count").setAttribute("aria-label", `${remaining} ${remaining === 1 ? "hint" : "hints"} remaining`);
+  $("hint-help").textContent = "Shows your best word this turn and lets you use a hint.";
+}
+
+function hintText({ index, direction }, best) {
+  const size = getBoardSize(state);
+  const place = `row ${Math.floor(index / size) + 1}, column ${index % size + 1}`;
+  return `A ${best ? "higher-scoring" : "playable"} word runs ${direction === "horizontal" ? "horizontally" : "vertically"} through the marked square at ${place}.`;
+}
+
+function renderHintMarker() {
+  $("board").querySelector(".hint-marker")?.remove();
+  const previous = $("board").querySelector(".hinted");
+  previous?.classList.remove("hinted");
+  previous?.removeAttribute("aria-description");
+  const { hint, best } = (!locked && !state.over && onlineCanEdit() && currentHints()) || {};
+  if (!hint) return;
+  const cell = $("board").children[hint.index];
+  const marker = document.createElement("span");
+  marker.className = `hint-marker ${hint.direction}`;
+  marker.setAttribute("aria-hidden", "true");
+  cell.classList.add("hinted");
+  cell.setAttribute("aria-description", `Hint: ${hintText(hint, best)}`);
+  cell.append(marker);
+}
+
+function showHint({ best, hint }) {
+  renderHintMarker();
+  announce(hintText(hint, best));
+  const cell = $("board").children[hint.index];
+  if (boardViewport.classList.contains("zoomed")) {
+    const view = boardViewport.getBoundingClientRect();
+    const target = cell.getBoundingClientRect();
+    boardViewport.scrollBy({
+      left: target.left + target.width / 2 - view.left - view.width / 2,
+      top: target.top + target.height / 2 - view.top - view.height / 2
+    });
+  }
+  if (motionAllowed()) cell.querySelector(".hint-marker").classList.add("hint-enter");
 }
 
 function drawingTiles() {
@@ -1355,6 +1543,13 @@ function updatePreview() {
   } else {
     moveBadgeKey = "";
   }
+  if (result?.valid && onlineGame && gameService && onlineCanEdit()) {
+    try {
+      recordAttempt(gameService.friends.owner, onlineGame.id, state, result);
+    } catch {}
+  }
+  updateHintControl();
+  renderHintMarker();
   const playWord = $("play-word");
   playWord.textContent = exchanging ? `Exchange (${exchangeSelection.size})` : "Play word";
   if (!exchanging && result?.valid) {
@@ -1831,6 +2026,19 @@ $("undo-letter").addEventListener("click", () => {
   const tile = placements[placements.length - 1];
   recallTile(tile, tileMotionFrom($("board").querySelector(`[data-index="${tile.index}"]`)));
 });
+$("shuffle-rack").addEventListener("click", () => {
+  if (!state || state.over || drawingTiles()) return;
+  const letters = state.players[localPlayerIndex()].rack;
+  const movable = movableRackIndices();
+  const tileAt = rackIndex => $("rack").querySelector(`[data-rack-index="${rackIndex}"]`);
+  const flights = movable.map(rackIndex => ({ rackIndex, from: tileMotionFrom(tileAt(rackIndex)) }));
+  rackOrder = shuffleRackOrder(rackOrder, letters, movable);
+  renderRack();
+  flights.forEach(flight => flyTile(tileAt(flight.rackIndex), flight.from));
+  const shown = rackOrder.filter(rackIndex => movable.includes(rackIndex))
+    .map(rackIndex => letters[rackIndex] === "?" ? "blank" : letters[rackIndex]);
+  announce(`Letters shuffled: ${shown.join(", ")}.`);
+});
 function commit(nextState, drawnCount = 0, playedIndices = []) {
   const actingPlayer = state.currentPlayer;
   const turnNumber = state.turn;
@@ -1943,6 +2151,53 @@ $("fresh-tiles").addEventListener("click", () => {
     startTileDraw();
     if (!drawingTiles()) announce("Your fresh letters are ready.");
   });
+});
+function renderHintDialog(message = "") {
+  const { best, hint, beaten, remaining, usedThisTurn } = currentHints();
+  $("hint-best-word").textContent = best ? best.words.join(" + ") : "No word yet";
+  $("hint-best-word").classList.toggle("empty", !best);
+  $("hint-best-points").hidden = !best;
+  $("hint-best-points").textContent = best ? `${best.score} ${best.score === 1 ? "point" : "points"}` : "";
+  const left = `You have ${remaining} ${remaining === 1 ? "hint" : "hints"} left this game.`;
+  $("hint-message").textContent = message || (hint ? hintText(hint, best)
+    : beaten ? `Nice! That matches or beats this turn’s hint. ${left}`
+      : usedThisTurn ? `You already used a hint this turn, before drawing fresh tiles. ${left}`
+        : !remaining ? "You have used all five hints for this game."
+          : `${best ? "Want to beat it?" : "Need a start?"} A hint marks a square and a direction for a ${best ? "higher-scoring word" : "word you can play"}. ${left}`);
+  $("hint-spend").textContent = hint ? "Show on board" : best ? "Find a better word" : "Find a word";
+  $("hint-spend").disabled = Boolean(message) || (!hint && (usedThisTurn || !remaining));
+}
+
+$("hint").addEventListener("click", () => {
+  if (!currentHints() || !onlineCanEdit() || exchanging || drawingTiles()) return;
+  renderHintDialog();
+  $("hint-dialog").showModal();
+});
+$("hint-spend").addEventListener("click", async () => {
+  const status = currentHints();
+  if (!status || !onlineCanEdit()) return;
+  if (status.hint) {
+    $("hint-dialog").close();
+    showHint(status);
+    return;
+  }
+  const { id, head } = onlineGame;
+  $("hint-spend").disabled = true;
+  $("hint-spend").textContent = "Looking…";
+  await new Promise(resolve => setTimeout(resolve, 30));
+  if (!$("hint-dialog").open || onlineGame?.id !== id || onlineGame.head !== head || locked || !onlineCanEdit()) return;
+  try {
+    if (useHint(gameService.friends.owner, id, state, dictionary)) {
+      $("hint-dialog").close();
+      updateHintControl();
+      showHint(currentHints());
+    } else {
+      renderHintDialog(status.best ? "Nothing scores higher. You found the best play, so no hint was used."
+        : "No word can be played with these letters, so no hint was used.");
+    }
+  } catch (error) {
+    renderHintDialog(`Couldn’t find a hint: ${error.message}`);
+  }
 });
 $("reveal-rack")?.addEventListener("click", () => {
   if (!state) return openNewGame();
@@ -2155,6 +2410,7 @@ async function applyOnlineBoard(game, result, force = false) {
     clearDraft();
     $("confirm-dialog").close();
     $("blank-dialog").close();
+    $("hint-dialog").close();
     if (!onlineBusy.has(`board:${game.id}`) && (!ownLatestTurn || interruptedDraft)) {
       setOnlineBoardNotice("The game was updated. Review the board before playing.", { autoClearMs: 4500 });
     }
@@ -4307,6 +4563,7 @@ window.addEventListener("storage", event => {
     clearDraft();
     $("confirm-dialog").close();
     $("blank-dialog").close();
+    $("hint-dialog").close();
     render();
   }
   else if (friendService && event.key === `roof-tiles-stats-v1:${friendService.owner}`) renderStats();

@@ -94,7 +94,7 @@ Recommended stats for completed online games:
 | Average game score | Average final score across completed games. |
 | Best play | Highest-scoring single turn, showing the word or words and combined turn score. |
 | Longest word | Longest word formed, with its length and the game in which it was played. |
-| Seven-letter plays | How often the player used all seven tiles in one turn for the 50-point bonus. |
+| Seven-letter plays | How often the player used all seven tiles in one turn for the seven-letter bonus. |
 | Words played | Total words formed and number of different spellings, including crossing words. |
 | Total points | Points earned across completed games, including final adjustments. |
 

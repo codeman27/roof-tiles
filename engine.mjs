@@ -1,4 +1,9 @@
-export const POINTS = Object.freeze({
+const POINTS = Object.freeze({
+  A: 1, B: 4, C: 6, D: 2, E: 1, F: 4, G: 3, H: 4, I: 1, J: 10, K: 6,
+  L: 2, M: 5, N: 2, O: 1, P: 4, Q: 10, R: 1, S: 1, T: 1, U: 2, V: 6,
+  W: 5, X: 10, Y: 3, Z: 10, "?": 0
+});
+const LEGACY_POINTS = Object.freeze({
   A: 1, B: 3, C: 3, D: 2, E: 1, F: 4, G: 2, H: 4, I: 1, J: 8, K: 5,
   L: 1, M: 3, N: 1, O: 1, P: 3, Q: 10, R: 1, S: 1, T: 1, U: 1, V: 4,
   W: 4, X: 8, Y: 4, Z: 10, "?": 0
@@ -10,6 +15,12 @@ const COUNTS = {
 };
 export const BOARD_SIZE = 15;
 export const FRESH_TILES_PER_GAME = 3;
+// Turns are verified by replaying them, so a game keeps the scoring it started with. Legacy states have no rules field.
+export const CURRENT_RULES = 2;
+const SCORING = Object.freeze({ points: POINTS, lengthBonuses: Object.freeze({ 5: 10, 6: 20, 7: 40 }) });
+const LEGACY_SCORING = Object.freeze({ points: LEGACY_POINTS, lengthBonuses: Object.freeze({ 7: 50 }) });
+const scoringFor = state => state.rules === CURRENT_RULES ? SCORING : LEGACY_SCORING;
+export const getPoints = state => scoringFor(state).points;
 const PATTERN = [
   "3W .. .. 2L .. .. .. 3W .. .. .. 2L .. .. 3W",
   ".. 2W .. .. .. 3L .. .. .. 3L .. .. .. 2W ..",
@@ -45,7 +56,7 @@ export const getBoardSize = state => state.board.length === 121 ? 11 : BOARD_SIZ
 export const getPremiums = state => getBoardSize(state) === 11 ? COMPACT_PREMIUMS : PREMIUMS;
 const isLetter = value => typeof value === "string" && /^[A-Z]$/.test(value);
 const isTile = value => isLetter(value) || value === "?";
-const rackValue = rack => rack.reduce((sum, tile) => sum + POINTS[tile], 0);
+const rackValue = (state, rack) => rack.reduce((sum, tile) => sum + getPoints(state)[tile], 0);
 
 function shuffle(bag, random) {
   for (let index = bag.length - 1; index > 0; index--) {
@@ -57,7 +68,7 @@ function shuffle(bag, random) {
   return bag;
 }
 
-export function createGame(names = ["Sam", "Rose"], random = Math.random) {
+export function createGame(names = ["Sam", "Rose"], random = Math.random, rules = CURRENT_RULES) {
   if (!Array.isArray(names) || names.length < 2 || names.length > 4 || names.some(name =>
     typeof name !== "string" || !name.trim() || name.trim().length > 24)) {
     throw new Error("Choose between two and four player names, each between 1 and 24 characters.");
@@ -68,6 +79,7 @@ export function createGame(names = ["Sam", "Rose"], random = Math.random) {
     players: names.map(name => ({ name: name.trim(), score: 0, rack: bag.splice(-7) })),
     currentPlayer: 0, bag, scorelessTurns: 0, over: false, turn: 1,
     freshTilesRemaining: names.map(() => FRESH_TILES_PER_GAME),
+    ...(rules === CURRENT_RULES ? { rules } : {}),
     lastMove: `${names[0].trim()} starts. Place a word across the center star.`
   };
 }
@@ -105,13 +117,50 @@ export function wordsAt(state, index) {
 
 const invalid = error => ({ valid: false, error, score: 0, words: [] });
 
+function scorePlay(state, board, words, placements) {
+  const premiums = getPremiums(state);
+  const { points, lengthBonuses } = scoringFor(state);
+  const placed = new Set(placements.map(tile => tile.index));
+  const scored = words.map(({ word, indices }) => {
+    const tiles = indices.map(index => ({
+      letter: board[index].letter,
+      points: board[index].blank ? 0 : points[board[index].letter],
+      multiplier: placed.has(index) ? premiums[index].letter : 1
+    }));
+    const wordMultipliers = indices.filter(index => placed.has(index) && premiums[index].word > 1)
+      .map(index => premiums[index].word);
+    const sum = tiles.reduce((total, tile) => total + tile.points * tile.multiplier, 0);
+    return { word, tiles, sum, wordMultipliers, score: wordMultipliers.reduce((total, value) => total * value, sum) };
+  });
+  const bonus = lengthBonuses[placements.length] ?? 0;
+  return {
+    words: scored, lettersPlayed: placements.length, bonus,
+    total: scored.reduce((total, word) => total + word.score, bonus)
+  };
+}
+
+function wordsFormed(board, placements, size) {
+  const words = new Map();
+  for (const tile of placements) {
+    for (const direction of [1, size]) {
+      const word = collectWord(board, tile.index, direction, size);
+      if (word.indices.length > 1) words.set(word.key, word);
+    }
+  }
+  return [...words.values()];
+}
+
+// Break down a completed play from the state it produced.
+export function explainPlay(state, placements) {
+  return scorePlay(state, state.board, wordsFormed(state.board, placements, getBoardSize(state)), placements);
+}
+
 function analyzeMove(state, placements, dictionary) {
   if (!state || state.over) return invalid("This game is over. Start a new game to play again.");
   if (!dictionary || typeof dictionary.has !== "function") return invalid("Load the English dictionary before playing a word.");
   if (!Array.isArray(placements) || !placements.length) return invalid("Place at least one letter first.");
   const rack = state.players[state.currentPlayer].rack;
   const size = getBoardSize(state);
-  const premiums = getPremiums(state);
   const usedSquares = new Set();
   const usedRack = new Set();
   for (const tile of placements) {
@@ -141,31 +190,13 @@ function analyzeMove(state, placements, dictionary) {
     [1, -1, size, -size].some(direction => state.board[neighbor(tile.index, direction, size)]))) {
     return invalid("Connect your word to a letter already on the board.");
   }
-  const words = new Map();
-  for (const tile of placements) {
-    for (const direction of [1, size]) {
-      const word = collectWord(board, tile.index, direction, size);
-      if (word.indices.length > 1) words.set(word.key, word);
-    }
-  }
-  if (!words.size) return invalid("Make a word with at least two letters.");
-  for (const { word } of words.values()) {
+  const words = wordsFormed(board, placements, size);
+  if (!words.length) return invalid("Make a word with at least two letters.");
+  for (const { word } of words) {
     if (!dictionary.has(word)) return invalid(`“${word}” is not in this game's English dictionary.`);
   }
-  let score = 0;
-  for (const { indices } of words.values()) {
-    let wordScore = 0;
-    let wordMultiplier = 1;
-    for (const index of indices) {
-      const tile = board[index];
-      const value = tile.blank ? 0 : POINTS[tile.letter];
-      wordScore += value * (usedSquares.has(index) ? premiums[index].letter : 1);
-      if (usedSquares.has(index)) wordMultiplier *= premiums[index].word;
-    }
-    score += wordScore * wordMultiplier;
-  }
-  if (placements.length === 7) score += 50;
-  return { valid: true, error: "", score, words: [...words.values()].map(item => item.word), board };
+  const score = scorePlay(state, board, words, placements).total;
+  return { valid: true, error: "", score, words: words.map(item => item.word), board };
 }
 
 export function evaluateMove(state, placements, dictionary) {
@@ -176,15 +207,15 @@ export function evaluateMove(state, placements, dictionary) {
 function finishTurn(state, actingPlayer) {
   if (state.bag.length === 0 && state.players[actingPlayer].rack.length === 0) {
     const remaining = state.players.reduce((sum, player, index) =>
-      sum + (index === actingPlayer ? 0 : rackValue(player.rack)), 0);
+      sum + (index === actingPlayer ? 0 : rackValue(state, player.rack)), 0);
     state.players[actingPlayer].score += remaining;
     state.players.forEach((player, index) => {
-      if (index !== actingPlayer) player.score -= rackValue(player.rack);
+      if (index !== actingPlayer) player.score -= rackValue(state, player.rack);
     });
     state.over = true;
     state.lastMove += " Bag and rack empty; final letter adjustments applied.";
   } else if (state.scorelessTurns >= state.players.length * 3) {
-    state.players.forEach(player => { player.score -= rackValue(player.rack); });
+    state.players.forEach(player => { player.score -= rackValue(state, player.rack); });
     state.over = true;
     state.lastMove += " Six turns without points; remaining letter values deducted.";
   }
@@ -264,6 +295,7 @@ export function isValidState(state) {
   if (!Array.isArray(state.players) || state.players.length < 2 || state.players.length > 4 || !Array.isArray(state.bag)) return false;
   if (!Number.isInteger(state.currentPlayer) || state.currentPlayer < 0 || state.currentPlayer >= state.players.length) return false;
   if (typeof state.over !== "boolean" || !Number.isSafeInteger(state.turn) || state.turn < 1) return false;
+  if (state.rules !== undefined && state.rules !== CURRENT_RULES) return false;
   if (state.freshTilesUsed !== undefined && typeof state.freshTilesUsed !== "boolean") return false;
   if (state.freshTilesRemaining !== undefined && (!Array.isArray(state.freshTilesRemaining)
     || state.freshTilesRemaining.length !== state.players.length

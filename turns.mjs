@@ -1,6 +1,8 @@
-import { createGame, exchangeTiles, isValidState, passTurn, playMove, redrawTiles } from "./engine.mjs";
+import { createGame, CURRENT_RULES, exchangeTiles, isValidState, passTurn, playMove, redrawTiles } from "./engine.mjs";
 
-export const RULES_VERSION = "roof-tiles-rules-v1";
+export const RULES_VERSION = "roof-tiles-rules-v2";
+const ENGINE_RULES = new Map([["roof-tiles-rules-v1", 1], [RULES_VERSION, CURRENT_RULES]]);
+export const supportsRules = version => ENGINE_RULES.has(version);
 
 function canonicalValue(value) {
   if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
@@ -54,10 +56,10 @@ export async function createInitialGame(names) {
   return { names: [...names], random, state, hash: await stateHash(state) };
 }
 
-export async function verifyInitialGame(initial) {
+export async function verifyInitialGame(initial, rulesVersion = RULES_VERSION) {
   if (!initial || !Array.isArray(initial.names) || typeof initial.hash !== "string") throw new Error("Invalid initial game.");
   const random = replayRandom(initial.random);
-  const expected = createGame(initial.names, random.random);
+  const expected = createGame(initial.names, random.random, ENGINE_RULES.get(rulesVersion));
   random.finish();
   if (!isValidState(initial.state) || canonicalJson(expected) !== canonicalJson(initial.state)
     || await stateHash(expected) !== initial.hash) throw new Error("The initial game does not match its transcript.");
