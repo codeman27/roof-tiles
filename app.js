@@ -17,6 +17,7 @@ import QRCode from "qrcode";
 import { PAIRING_KIND, createPairingOffer, createPairingJoin, pairingTranscript, createPairingApproval, openPairingApproval } from "./pairing.mjs";
 import { NOTIFICATION_PREFERENCE, notificationForMessage } from "./notifications.mjs";
 import { HINTS_PER_GAME, hintStatus, readHints, recordAttempt, useHint } from "./hints.mjs";
+import { MAX_STARS, rateScore, surveyPlays } from "./ratings.mjs";
 import { celebrate, celebrationLevel, stopCelebration } from "./celebration.mjs";
 
 const $ = id => document.getElementById(id);
@@ -111,6 +112,7 @@ let onlineBoardNoticeTimer = null;
 let onlineDraftHash = null;
 let saveBlocked = false;
 let dictionary = null;
+let playSurvey = null;
 let definitions = null;
 let wiktionaryDefinitions = null;
 let definitionRequest = 0;
@@ -440,6 +442,7 @@ const RULES = [
   ["Make the most of a square", "2L and 3L multiply a letter’s points. 2W and 3W multiply the word; the center is 2W. Only new tiles activate bonuses. Playing five letters from your shelf in one turn adds 10 points, six adds 20, and all seven adds 40. Blanks keep their chosen letter and always score zero."],
   ["Tile points", "1 point: A, E, I, O, R, S, T. 2 points: D, L, N, U. 3 points: G, Y. 4 points: B, F, H, P. 5 points: M, W. 6 points: C, K, V. 10 points: J, Q, X, Z. Blanks: 0. Games started before version 0.5.0 keep their original tile points and a bonus of 50 for seven letters only."],
   ["See how a word scored", "Tap a player’s score card to see their past words, then tap a word to see each tile’s points, any letter or word multipliers, and any bonus for playing five or more letters. Every tile on the board also shows its own points."],
+  ["Star rating", "The stars above the board rate the word you’ve placed against every word you could play this turn with your letters. One star is below the average score available, two is average or better, and three is great: at least three quarters of the best possible score."],
   ["Pass or exchange", "Use the buttons above the board to pass or exchange letters instead of playing a word. Exchanging requires at least seven letters in the bag and uses your turn. Select letters, then confirm the exchange."],
   ["Fresh tiles", "Each player can use Fresh tiles up to three times per game, and only once per turn. Return all your letters to the bag and draw seven. Your turn continues, and returned letters might come back. At least seven tiles must be available between your rack and the bag."],
   ["Finishing a game", "When the bag is empty and someone uses their last letter, the other players’ remaining letter points are deducted and given to that player. Three rounds without points also end play, with each player’s remaining letters deducted."],
@@ -639,8 +642,10 @@ window.addEventListener("popstate", event => {
 });
 
 function updateMenu() {
-  $("game-turn-actions").hidden = activeScreen !== "board" || !state || locked || state.over
-    || (onlineGame && !onlineIsTurn());
+  const notPlaying = activeScreen !== "board" || !state || locked || state.over
+    || Boolean(onlineGame && !onlineIsTurn());
+  $("game-turn-actions").hidden = notPlaying;
+  $("word-rating").hidden = notPlaying;
   if ($("new-game")) $("new-game").disabled = true;
 }
 
@@ -1514,8 +1519,36 @@ function startTileDraw() {
   drawTimer = setTimeout(revealDrawnTile, 180);
 }
 
+function availableScores() {
+  const tiles = state.board.map(tile => !tile ? "." : tile.blank ? tile.letter.toLowerCase() : tile.letter).join("");
+  const key = `${state.rules}:${tiles}:${state.players[state.currentPlayer].rack.join("")}`;
+  if (playSurvey?.key !== key) {
+    const survey = { key, scores: null };
+    playSurvey = survey;
+    surveyPlays(state, dictionary, () => playSurvey === survey).then(scores => {
+      if (playSurvey !== survey) return;
+      survey.scores = scores;
+      if (state) updateWordRating(evaluateDraft());
+    });
+  }
+  return playSurvey.scores;
+}
+
+function updateWordRating(result) {
+  const rating = $("word-rating");
+  const scores = !rating.hidden && dictionary ? availableScores() : null;
+  const stars = scores && result?.valid && !exchanging ? rateScore(result.score, scores) : 0;
+  rating.dataset.stars = stars;
+  $("word-rating-text").textContent = stars ? `${stars} out of ${MAX_STARS} stars` : "";
+}
+
+function evaluateDraft() {
+  return placements.length && dictionary ? evaluateMove(state, placements, dictionary) : null;
+}
+
 function updatePreview() {
-  const result = placements.length && dictionary ? evaluateMove(state, placements, dictionary) : null;
+  const result = evaluateDraft();
+  updateWordRating(result);
   $("move-preview").textContent = !dictionary ? "Word checking is unavailable until the dictionary loads."
     : exchanging ? "Select letters to exchange."
       : result ? (result.valid ? `${result.words.join(" + ")} · ${result.score} points` : result.error)

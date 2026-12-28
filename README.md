@@ -45,6 +45,11 @@ includes crossing words and bonuses. Detailed feedback remains available to
 screen readers and on tile hover; choosing Play word on an invalid move also
 shows the reason. While the dictionary loads, tiles stay neutral with a
 waiting badge rather than falsely reporting a word as invalid.
+Three stars above the board rate a valid unplayed word against every play available
+with the current letters and board: one star is below the average score, two is
+average or better, and three is at least 75% of the best possible score. The search
+runs in short slices in the background from the start of the turn, so stars may take
+a moment to appear on slower phones.
 The tiles-left counter sits above the rack. Initial hands and replacement
 letters arrive one at a time when that player reveals their rack, with the
 counter decreasing for each tile. Draw progress is saved, so hiding the app or

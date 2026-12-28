@@ -77,7 +77,8 @@ function tileChoices(squares, rack) {
   return choices.filter(placements => placements.length === squares.length);
 }
 
-export function findBetterMoves(state, dictionary, scoreToBeat = -1) {
+// Yields the scored tile choices for each playable placement, and null at regular points where a caller may pause.
+export function* searchMoves(state, dictionary) {
   const { board } = state;
   const size = getBoardSize(state);
   const rack = state.players[state.currentPlayer].rack;
@@ -96,9 +97,8 @@ export function findBetterMoves(state, dictionary, scoreToBeat = -1) {
       rackMask |= 1 << codeOf(letter);
     }
   }
-  const moves = [];
 
-  const searchLine = (line, crossing, direction) => {
+  function* searchLine(line, crossing, direction) {
     const joins = line.map(square => !board[square] && (firstMove ? square === center : crossing[square] !== null));
     if (!line.some((square, position) => board[square] || joins[position])) return;
     const letters = line.map(square => board[square] ? codeOf(board[square].letter) : -1);
@@ -106,6 +106,7 @@ export function findBetterMoves(state, dictionary, scoreToBeat = -1) {
     const available = letters.reduce((mask, code) => code < 0 ? mask : mask | 1 << code, rackMask);
     const taken = new Int8Array(size);
     for (let entry = 0; entry < words.length; entry++) {
+      if (entry % 2048 === 0) yield null;
       const missing = masks[entry] & ~available;
       if (missing && bitCount(missing) > blanks) continue;
       const word = words[entry];
@@ -141,20 +142,27 @@ export function findBetterMoves(state, dictionary, scoreToBeat = -1) {
         if (!fits) continue;
         const span = line.slice(start, end);
         const squares = span.flatMap((index, i) => board[index] ? [] : [{ index, letter: word[i] }]);
+        const choices = [];
         for (const placements of tileChoices(squares, rack)) {
           const { valid, score } = evaluateMove(state, placements, dictionary);
-          if (valid && score > scoreToBeat) {
-            moves.push({ word, score, placements, direction });
-          }
+          if (valid) choices.push({ word, score, placements, direction });
         }
+        if (choices.length) yield choices;
       }
     }
-  };
+  }
 
   const acrossCrossings = crossingLetters(board, columns, dictionary);
   const downCrossings = crossingLetters(board, rows, dictionary);
-  rows.forEach(line => searchLine(line, acrossCrossings, "horizontal"));
-  columns.forEach(line => searchLine(line, downCrossings, "vertical"));
+  for (const line of rows) yield* searchLine(line, acrossCrossings, "horizontal");
+  for (const line of columns) yield* searchLine(line, downCrossings, "vertical");
+}
+
+export function findBetterMoves(state, dictionary, scoreToBeat = -1) {
+  const moves = [];
+  for (const choices of searchMoves(state, dictionary)) {
+    if (choices) moves.push(...choices.filter(move => move.score > scoreToBeat));
+  }
   return moves;
 }
 
