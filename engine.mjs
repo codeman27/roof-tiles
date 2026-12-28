@@ -96,6 +96,12 @@ function neighbor(index, step, size) {
   return next;
 }
 
+export function touchesLetter(state, index, directions = ["horizontal", "vertical"]) {
+  const size = getBoardSize(state);
+  return directions.flatMap(direction => direction === "horizontal" ? [1, -1] : [size, -size])
+    .some(step => Boolean(state.board[neighbor(index, step, size)]));
+}
+
 function collectWord(board, index, step, size) {
   let start = index;
   while (neighbor(start, -step, size) !== -1 && board[neighbor(start, -step, size)]) start = neighbor(start, -step, size);
@@ -186,8 +192,7 @@ function analyzeMove(state, placements, dictionary) {
   }
   const firstMove = !state.board.some(Boolean);
   if (firstMove && !usedSquares.has(Math.floor(size * size / 2))) return invalid("Your first word must cross the center star.");
-  if (!firstMove && !placements.some(tile =>
-    [1, -1, size, -size].some(direction => state.board[neighbor(tile.index, direction, size)]))) {
+  if (!firstMove && !placements.some(tile => touchesLetter(state, tile.index))) {
     return invalid("Connect your word to a letter already on the board.");
   }
   const words = wordsFormed(board, placements, size);

@@ -61,7 +61,8 @@ Older games start with three uses per player, except that a Fresh tiles use on
 the current turn is counted; earlier uses were not recorded.
 The Hint button opens a pane with the best word tried this turn and its points;
 looking is free. A second button in the pane spends the hint, which marks one
-empty square on the board with a horizontal or vertical direction. A
+empty square next to a played letter (or the center star on the first move) with
+a horizontal or vertical direction. A
 higher-scoring word runs through that square; the word, its letters, and its
 score stay secret. The
 hint aims halfway between the best attempt and the best possible score, so it

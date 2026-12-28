@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGame, evaluateMove, passTurn, redrawTiles } from "./engine.mjs";
+import { createGame, evaluateMove, passTurn, redrawTiles, touchesLetter } from "./engine.mjs";
 import { HINTS_PER_GAME, findBetterMoves, findHint, hintStatus, readHints, recordAttempt, useHint } from "./hints.mjs";
 
 const dictionary = new Set(["CAT", "CATS", "AT", "AS", "TO", "CAR", "ART", "RAT", "CART", "RAIN", "TA", "ZA", "ZAX", "AX"]);
@@ -67,6 +67,7 @@ test("a hint gives only an empty square and direction for a word beating the bes
     const hint = findHint(state, dictionary, beat);
     assert.deepEqual(Object.keys(hint).sort(), ["direction", "index", "score"]);
     assert.equal(state.board[hint.index], null);
+    assert.ok(touchesLetter(state, hint.index));
     assert.ok(findBetterMoves(state, dictionary, beat).some(move => move.score === hint.score
       && move.direction === hint.direction && move.placements.some(tile => tile.index === hint.index)));
   }
@@ -75,9 +76,35 @@ test("a hint gives only an empty square and direction for a word beating the bes
 
 test("hints mark the empty square for words that hook onto or run beside a played word", () => {
   const hook = findHint(fixture("SA", { 111: "C", 112: "A", 113: "T" }), new Set(["CATS", "AS"]), 9);
-  assert.deepEqual([hook.index, hook.direction], [99, "vertical"]);
+  assert.deepEqual([hook.index, hook.direction], [114, "vertical"]);
   const beside = findHint(fixture("XO", { 111: "A", 112: "T" }), new Set(["AT", "AX", "TO", "XO"]), 21);
   assert.deepEqual([beside.index, beside.direction], [126, "horizontal"]);
+});
+
+test("a hint for a word spanning two distant letters sits beside one of them, not between them", () => {
+  const state = fixture("SORELND", { 106: "H", 111: "A" });
+  const hint = findHint(state, new Set(["SHORELAND"]));
+  assert.deepEqual([hint.index, hint.direction], [105, "horizontal"]);
+  const middle = findHint(fixture("OUSEBT", { 105: "H", 112: "A" }), new Set(["HOUSEBOAT"]));
+  assert.equal(middle, null);
+  const boat = findHint(fixture("OUSEBOT", { 105: "H", 112: "A" }), new Set(["HOUSEBOAT"]));
+  assert.deepEqual([boat.index, boat.direction], [106, "horizontal"]);
+  assert.equal(findHint(fixture("CAT"), new Set(["CAT"])).index, 112);
+});
+
+test("a hint saved in open space is refunded, while a well-placed one stays spent", () => {
+  const storage = memoryStorage();
+  const state = fixture("SRATZ", { 111: "C", 112: "A", 113: "T" });
+  const hint = useHint("me", "g1", state, dictionary, storage);
+  const save = index => storage.setItem("roof-tiles-hints-v1:me:g1",
+    JSON.stringify({ usedTurns: [state.turn], best: null, hint: { ...hint, index } }));
+  save(hint.index);
+  assert.equal(hintStatus(readHints("me", "g1", storage), state).usedThisTurn, true);
+  save(52);
+  const status = hintStatus(readHints("me", "g1", storage), state);
+  assert.deepEqual([status.hint, status.usedThisTurn, status.remaining], [null, false, HINTS_PER_GAME]);
+  assert.ok(touchesLetter(state, useHint("me", "g1", state, dictionary, storage).index));
+  assert.equal(hintStatus(readHints("me", "g1", storage), state).remaining, HINTS_PER_GAME - 1);
 });
 
 test("the best attempt is kept for the turn and rack, and a hint must beat it", () => {

@@ -1,4 +1,4 @@
-import { evaluateMove, getBoardSize } from "./engine.mjs";
+import { evaluateMove, getBoardSize, touchesLetter } from "./engine.mjs";
 
 export const HINTS_PER_GAME = 5;
 
@@ -158,6 +158,14 @@ export function findBetterMoves(state, dictionary, scoreToBeat = -1) {
   return moves;
 }
 
+// Mark a square next to a played letter, ideally in line with the word, or the center star on the first move.
+function hintSquare(state, placements, direction) {
+  const squares = placements.map(tile => tile.index);
+  return squares.find(index => touchesLetter(state, index, [direction]))
+    ?? squares.find(index => touchesLetter(state, index))
+    ?? Math.floor(state.board.length / 2);
+}
+
 // Aim halfway between the best attempt and the best possible move, so hints improve as attempts do.
 export function findHint(state, dictionary, scoreToBeat = -1) {
   const moves = findBetterMoves(state, dictionary, scoreToBeat);
@@ -166,7 +174,7 @@ export function findHint(state, dictionary, scoreToBeat = -1) {
   const target = (Math.max(scoreToBeat, 0) + best) / 2;
   const { placements, direction, score } = moves.filter(move => move.score >= target)
     .reduce((lowest, move) => move.score < lowest.score ? move : lowest);
-  return { index: placements[0].index, direction, score };
+  return { index: hintSquare(state, placements, direction), direction, score };
 }
 
 const storageKey = (owner, gameId) => `roof-tiles-hints-v1:${owner}:${gameId}`;
@@ -186,8 +194,15 @@ function writeHints(owner, gameId, record, storage) {
   storage.setItem(storageKey(owner, gameId), JSON.stringify(record));
 }
 
+// Version 0.5.0 could mark a square in open space; return that hint so it can be used again.
+function refundStrayHint(record, state) {
+  if (record.hint?.key !== turnKey(state) || !state.board.some(Boolean) || touchesLetter(state, record.hint.index)) return record;
+  return { ...record, usedTurns: record.usedTurns.filter(turn => turn !== state.turn), hint: null };
+}
+
 // Fresh tiles change the rack, so an earlier attempt or hint no longer applies to the same turn.
-export function hintStatus(record, state) {
+export function hintStatus(saved, state) {
+  const record = refundStrayHint(saved, state);
   const key = turnKey(state);
   const best = record.best?.key === key ? record.best : null;
   const hint = record.hint?.key === key ? record.hint : null;
@@ -209,7 +224,7 @@ export function recordAttempt(owner, gameId, state, { words, score }, storage = 
 }
 
 export function useHint(owner, gameId, state, dictionary, storage = globalThis.localStorage) {
-  const record = readHints(owner, gameId, storage);
+  const record = refundStrayHint(readHints(owner, gameId, storage), state);
   const { remaining, usedThisTurn, best } = hintStatus(record, state);
   if (usedThisTurn) throw new Error("You have already used a hint this turn.");
   if (!remaining) throw new Error("You have used all your hints for this game.");
