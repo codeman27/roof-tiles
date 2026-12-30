@@ -434,6 +434,7 @@ abomasal
 abomasi
 abomasum
 abomasus
+abomasuses
 abominable
 abominableness
 abominably
@@ -2869,6 +2870,7 @@ adrenocortical
 adrenolytic
 adrenolytics
 adriamycin
+adriamycins
 adrift
 adroit
 adroiter
@@ -3316,6 +3318,7 @@ aerobraking
 aerobrakings
 aerobus
 aerobuses
+aerobusses
 aeroculture
 aerocultures
 aerodart
@@ -7563,6 +7566,8 @@ amyotonias
 amyotrophic
 amyotrophies
 amyotrophy
+amytal
+amytals
 an
 ana
 anabaena
@@ -11925,6 +11930,8 @@ arcanum
 arcanums
 arcature
 arcatures
+arccos
+arccoses
 arccosine
 arccosines
 arced
@@ -12191,10 +12198,14 @@ arcsec
 arcsecond
 arcseconds
 arcsecs
+arcsin
 arcsine
 arcsines
+arcsins
+arctan
 arctangent
 arctangents
+arctans
 arctic
 arctically
 arctics
@@ -14086,6 +14097,7 @@ astragalar
 astragali
 astragals
 astragalus
+astragaluses
 astrakhan
 astrakhans
 astral
@@ -16932,6 +16944,7 @@ backpacking
 backpackings
 backpacks
 backpay
+backpays
 backpedal
 backpedaled
 backpedaling
@@ -18114,6 +18127,7 @@ banged
 banger
 bangers
 banging
+bangings
 bangkok
 bangkoks
 bangle
@@ -21179,6 +21193,8 @@ bellowing
 bellows
 bellpull
 bellpulls
+bellpush
+bellpushes
 bells
 bellwether
 bellwethers
@@ -22498,6 +22514,8 @@ bewetted
 bewetting
 bewhiskered
 bewhore
+bewhored
+bewhores
 bewhoring
 bewig
 bewigged
@@ -24246,6 +24264,8 @@ bitchen
 bitcheries
 bitchery
 bitches
+bitchfest
+bitchfests
 bitchier
 bitchiest
 bitchily
@@ -25384,6 +25404,8 @@ bloodguilt
 bloodguiltiness
 bloodguilts
 bloodguilty
+bloodheat
+bloodheats
 bloodhound
 bloodhounds
 bloodied
@@ -25562,6 +25584,10 @@ blowing
 blowings
 blowjob
 blowjobs
+blowkart
+blowkarting
+blowkartings
+blowkarts
 blowlamp
 blowlamps
 blown
@@ -27037,6 +27063,7 @@ boos
 boose
 boosed
 booses
+booshit
 boosing
 boost
 boosted
@@ -27166,6 +27193,7 @@ borborygmal
 borborygmi
 borborygmic
 borborygmus
+borborygmuses
 bord
 bordar
 bordars
@@ -29403,6 +29431,8 @@ broadloom
 broadlooms
 broadly
 broadminded
+broadmindedly
+broadmindedness
 broadness
 broadnesses
 broadpiece
@@ -30420,6 +30450,8 @@ buisting
 buists
 buke
 bukes
+bukkake
+bukkakes
 bukshee
 bukshees
 bukshi
@@ -30507,6 +30539,7 @@ bullary
 bullate
 bullbaiting
 bullbaitings
+bullbar
 bullbars
 bullbat
 bullbats
@@ -30628,6 +30661,7 @@ bullshitted
 bullshitter
 bullshitters
 bullshitting
+bullshittings
 bullshot
 bullshots
 bullsnake
@@ -33906,6 +33940,7 @@ cantharidian
 cantharidic
 cantharidin
 cantharidine
+cantharidines
 cantharidins
 cantharids
 cantharis
@@ -34795,6 +34830,8 @@ cardboards
 cardboardy
 cardcase
 cardcases
+cardcastle
+cardcastles
 cardecu
 cardecue
 cardecues
@@ -35247,6 +35284,8 @@ carpale
 carpales
 carpalia
 carpals
+carpark
+carparks
 carped
 carpel
 carpellary
@@ -36779,7 +36818,6 @@ cazher
 cazhest
 cazique
 caziques
-cd
 ceanothus
 ceanothuses
 ceas
@@ -37889,6 +37927,8 @@ chal
 chalah
 chalahs
 chalan
+chalaned
+chalaning
 chalans
 chalaza
 chalazae
@@ -37963,6 +38003,8 @@ challa
 challah
 challahs
 challan
+challaned
+challaning
 challans
 challas
 challenge
@@ -38451,6 +38493,8 @@ chargeful
 chargehand
 chargehands
 chargeless
+chargenurse
+chargenurses
 charger
 chargers
 charges
@@ -39721,6 +39765,8 @@ chiliburgers
 chilidog
 chilidogs
 chilies
+chilioi
+chiliois
 chilis
 chill
 chillada
@@ -40874,10 +40920,24 @@ christens
 christian
 christiania
 christianias
+christianise
+christianised
+christianiser
+christianisers
+christianises
+christianising
+christianize
+christianized
+christianizer
+christianizers
+christianizes
+christianizing
 christianlike
 christians
 christie
 christies
+christingle
+christingles
 christology
 christom
 christoms
@@ -42995,6 +43055,8 @@ cleveites
 clever
 cleveralities
 cleverality
+cleverdick
+cleverdicks
 cleverer
 cleverest
 cleverish
@@ -43573,6 +43635,8 @@ clouting
 clouts
 clove
 cloven
+clovepink
+clovepinks
 clover
 clovered
 clovergrass
@@ -43769,7 +43833,6 @@ clypeus
 clyping
 clyster
 clysters
-cm
 cnemial
 cnemides
 cnemis
@@ -43968,6 +44031,8 @@ coalsack
 coalsacks
 coalshed
 coalsheds
+coaltar
+coaltars
 coaly
 coalyard
 coalyards
@@ -45518,6 +45583,7 @@ colleting
 collets
 colliculi
 colliculus
+colliculuses
 collide
 collided
 collider
@@ -50665,6 +50731,7 @@ coralwort
 coralworts
 coram
 coramine
+coramines
 coranach
 coranachs
 coranto
@@ -50978,6 +51045,7 @@ cornett
 cornetti
 cornettini
 cornettino
+cornettinos
 cornettist
 cornettists
 cornetto
@@ -51056,6 +51124,8 @@ cornpipe
 cornpipes
 cornpone
 cornpones
+cornrent
+cornrents
 cornrow
 cornrowed
 cornrowing
@@ -52639,6 +52709,7 @@ courtlinesses
 courtling
 courtlings
 courtly
+courtmartialled
 courtroom
 courtrooms
 courts
@@ -53409,6 +53480,10 @@ crashers
 crashes
 crashing
 crashingly
+crashland
+crashlanded
+crashlanding
+crashlands
 crashpad
 crashpads
 crashworthiness
@@ -53601,6 +53676,7 @@ create
 created
 creates
 creatianism
+creatianisms
 creatic
 creatin
 creatine
@@ -59938,6 +60014,8 @@ deerflies
 deerfly
 deergrass
 deergrasses
+deerhorn
+deerhorns
 deerhound
 deerhounds
 deerlet
@@ -62250,6 +62328,8 @@ dependability
 dependable
 dependableness
 dependably
+dependacie
+dependacies
 dependance
 dependances
 dependancies
@@ -64312,7 +64392,6 @@ dezincing
 dezincked
 dezincking
 dezincs
-dg
 dhak
 dhaks
 dhal
@@ -67158,6 +67237,7 @@ discouragers
 discourages
 discouraging
 discouragingly
+discouragings
 discoure
 discoured
 discoures
@@ -69735,7 +69815,6 @@ djinns
 djinny
 djins
 dkl
-dm
 dna
 do
 doab
@@ -70047,6 +70126,7 @@ dogcart
 dogcarts
 dogcatcher
 dogcatchers
+dogdays
 dogdom
 dogdoms
 doge
@@ -73094,6 +73174,8 @@ dumbnesses
 dumbo
 dumbos
 dumbs
+dumbshit
+dumbshits
 dumbshow
 dumbshows
 dumbsize
@@ -74293,6 +74375,8 @@ ebbets
 ebbing
 ebbless
 ebbs
+ebbtide
+ebbtides
 ebenezer
 ebenezers
 ebeniste
@@ -75009,6 +75093,8 @@ edulcorations
 edulcorative
 edulcorator
 edulcorators
+eduskunta
+eduskuntas
 edutainment
 edutainments
 ee
@@ -78574,6 +78660,7 @@ engirdling
 engirds
 engirt
 engiscope
+engiscopes
 englacial
 englacially
 english
@@ -80733,6 +80820,8 @@ epoxyed
 epoxying
 epris
 eprise
+eprom
+eproms
 eprouvette
 eprouvettes
 epsilon
@@ -81250,6 +81339,7 @@ erotical
 erotically
 eroticas
 eroticisation
+eroticisations
 eroticise
 eroticised
 eroticises
@@ -81268,6 +81358,9 @@ erotics
 erotisation
 erotisations
 erotise
+erotised
+erotises
+erotising
 erotism
 erotisms
 erotization
@@ -85871,6 +85964,8 @@ fairylike
 fairytale
 fairytales
 faith
+faithcure
+faithcures
 faithed
 faither
 faithers
@@ -86112,6 +86207,7 @@ famousness
 famousnesses
 famuli
 famulus
+famuluses
 fan
 fanac
 fanacs
@@ -86811,6 +86907,7 @@ fatuously
 fatuousness
 fatuousnesses
 fatwa
+fatwaed
 fatwah
 fatwahed
 fatwahing
@@ -87295,10 +87392,12 @@ feedyards
 feeing
 feel
 feelbad
+feelbads
 feeler
 feelers
 feeless
 feelgood
+feelgoods
 feeling
 feelingless
 feelingly
@@ -87475,6 +87574,8 @@ fellowshipped
 fellowshipping
 fellowships
 fells
+fellwalker
+fellwalkers
 felly
 felon
 felonies
@@ -88747,6 +88848,7 @@ filaria
 filariae
 filarial
 filarian
+filarias
 filariases
 filariasis
 filariid
@@ -90070,6 +90172,9 @@ flashers
 flashes
 flashest
 flashforward
+flashforwarded
+flashforwarding
+flashforwards
 flashgun
 flashguns
 flashier
@@ -90330,6 +90435,8 @@ fleadhs
 fleahopper
 fleahoppers
 fleam
+fleamarket
+fleamarkets
 fleams
 fleapit
 fleapits
@@ -92132,6 +92239,8 @@ footrest
 footrests
 footrope
 footropes
+footrot
+footrots
 footrule
 footrules
 foots
@@ -92962,6 +93071,8 @@ forlending
 forlends
 forlent
 forlese
+forleses
+forlesing
 forlore
 forlorn
 forlorner
@@ -93308,6 +93419,10 @@ fortunetellers
 fortunetelling
 fortunetellings
 fortuning
+fortunise
+fortunised
+fortunises
+fortunising
 fortunize
 fortunized
 fortunizes
@@ -93407,6 +93522,7 @@ fostered
 fosterer
 fosterers
 fostering
+fosteringly
 fosterings
 fosterling
 fosterlings
@@ -96998,6 +97114,10 @@ gangrenes
 gangrening
 gangrenous
 gangs
+gangshag
+gangshagged
+gangshagging
+gangshags
 gangsman
 gangsmen
 gangsta
@@ -100466,6 +100586,7 @@ globose
 globosely
 globoseness
 globosenesses
+globoses
 globosities
 globosity
 globous
@@ -101285,6 +101406,7 @@ godslots
 godso
 godson
 godsons
+godsos
 godspeed
 godspeeds
 godsquad
@@ -102314,6 +102436,7 @@ graciosity
 gracioso
 graciosos
 gracious
+graciouses
 graciously
 graciousness
 graciousnesses
@@ -103333,6 +103456,7 @@ greensomes
 greenspeak
 greenspeaks
 greenstick
+greensticks
 greenstone
 greenstones
 greenstuff
@@ -103433,6 +103557,7 @@ grenadines
 grenned
 grenning
 grens
+grenz
 grese
 greses
 gressing
@@ -106498,6 +106623,7 @@ hamburg
 hamburger
 hamburgers
 hamburgher
+hamburghers
 hamburgs
 hame
 hamed
@@ -107103,6 +107229,7 @@ hardback
 hardbacked
 hardbacks
 hardbag
+hardbags
 hardbake
 hardbakes
 hardball
@@ -108040,6 +108167,8 @@ headfishes
 headforemost
 headframe
 headframes
+headfuck
+headfucks
 headful
 headfuls
 headgate
@@ -109919,6 +110048,7 @@ herns
 hernshaw
 hernshaws
 hero
+heroe
 heroes
 heroic
 heroical
@@ -110511,7 +110641,6 @@ heyducks
 heyed
 heying
 heys
-hg
 hi
 hiant
 hiatal
@@ -111414,7 +111543,6 @@ hizzes
 hizzing
 hizzoner
 hizzoners
-hl
 hm
 hmm
 hmmm
@@ -113678,6 +113806,7 @@ howres
 hows
 howso
 howsoever
+howsomdever
 howsomever
 howtowdie
 howtowdies
@@ -125405,6 +125534,7 @@ isodimorphisms
 isodimorphous
 isodoma
 isodomon
+isodomons
 isodomous
 isodomum
 isodont
@@ -126270,6 +126400,7 @@ jampot
 jampots
 jams
 jandal
+jandals
 jane
 janes
 jangle
@@ -126554,6 +126685,7 @@ jawbreaker
 jawbreakers
 jawbreaking
 jawbreakingly
+jawbreakings
 jawcrusher
 jawcrushers
 jawdroppingly
@@ -126916,6 +127048,8 @@ jeton
 jetons
 jetpack
 jetpacks
+jetplane
+jetplanes
 jetport
 jetports
 jets
@@ -127210,6 +127344,7 @@ jirre
 jism
 jisms
 jissom
+jissoms
 jitney
 jitneys
 jitter
@@ -127306,6 +127441,8 @@ jockier
 jockiest
 jocking
 jockish
+jockney
+jockneys
 jocko
 jockos
 jocks
@@ -128927,10 +129064,8 @@ kazillions
 kazis
 kazoo
 kazoos
-kb
 kbar
 kbars
-kc
 kea
 keas
 keasar
@@ -129551,7 +129686,6 @@ keyword
 keywords
 keyworker
 keyworkers
-kg
 kgotla
 kgotlas
 khaddar
@@ -130610,7 +130744,6 @@ klutzinesses
 klutzy
 klystron
 klystrons
-km
 knack
 knacked
 knacker
@@ -130820,6 +130953,7 @@ knobbliest
 knobbling
 knobbly
 knobby
+knobhead
 knobheads
 knobkerrie
 knobkerries
@@ -135847,6 +135981,7 @@ liger
 ligers
 ligge
 ligged
+liggen
 ligger
 liggers
 ligges
@@ -137308,7 +137443,6 @@ llanero
 llaneros
 llano
 llanos
-lm
 lo
 loach
 loaches
@@ -138115,6 +138249,8 @@ longspurs
 longstanding
 longstop
 longstops
+longsuffering
+longsufferings
 longtime
 longueur
 longueurs
@@ -139506,7 +139642,6 @@ luzerns
 luzzes
 lwei
 lweis
-lx
 lyam
 lyams
 lyard
@@ -146562,7 +146697,6 @@ mezzotinting
 mezzotinto
 mezzotintos
 mezzotints
-mg
 mganga
 mgangas
 mhm
@@ -148067,6 +148201,7 @@ mingiest
 mingily
 mingimingi
 mingimingis
+mingin
 minginess
 minginesses
 minging
@@ -150430,7 +150565,6 @@ mizzonite
 mizzonites
 mizzy
 mkay
-ml
 mm
 mmm
 mna
@@ -150736,6 +150870,7 @@ modillions
 modiolar
 modioli
 modiolus
+modioluses
 modish
 modishly
 modishness
@@ -150981,6 +151116,8 @@ molendinar
 molendinaries
 molendinars
 molendinary
+molerat
+molerats
 moles
 moleskin
 moleskins
@@ -153436,6 +153573,8 @@ moxies
 moy
 moya
 moyas
+moygashel
+moygashels
 moyities
 moyity
 moyl
@@ -153811,6 +153950,7 @@ muist
 muisted
 muisting
 muists
+mujaheddin
 mujahedeen
 mujahedin
 mujahid
@@ -155376,6 +155516,7 @@ myocardiopathy
 myocarditis
 myocarditises
 myocardium
+myocardiums
 myoclonic
 myoclonus
 myoclonuses
@@ -157129,7 +157270,9 @@ negresses
 negritude
 negritudes
 negro
+negroes
 negrohead
+negroheads
 negroid
 negroidal
 negroids
@@ -158321,6 +158464,7 @@ nickum
 nickumpoop
 nickumpoops
 nickums
+nicky
 nicoise
 nicol
 nicols
@@ -158476,8 +158620,10 @@ niggas
 niggaz
 nigger
 niggerdom
+niggerdoms
 niggered
 niggerhead
+niggerheads
 niggering
 niggerish
 niggerism
@@ -162555,6 +162701,8 @@ oakies
 oakiest
 oakiness
 oakinesses
+oakleaf
+oakleaves
 oaklike
 oakling
 oaklings
@@ -164606,6 +164754,7 @@ oncome
 oncomes
 oncometer
 oncometers
+oncomice
 oncoming
 oncomings
 oncomouse
@@ -171852,6 +172001,7 @@ paedophiliac
 paedophiliacs
 paedophilias
 paedophilic
+paedophilics
 paedos
 paedotribe
 paedotribes
@@ -172990,8 +173140,10 @@ panisks
 panislam
 panislamic
 panislamism
+panislamisms
 panislamist
 panislamists
+panislams
 panjandarum
 panjandarums
 panjandra
@@ -173804,6 +173956,8 @@ paralyzes
 paralyzing
 paralyzingly
 paralyzis
+paramaecia
+paramaecium
 paramagnet
 paramagnetic
 paramagnetism
@@ -175198,6 +175352,8 @@ pastitsios
 pastitso
 pastitsos
 pastless
+pastmaster
+pastmasters
 pastness
 pastnesses
 pastor
@@ -177267,6 +177423,8 @@ pentazocine
 pentazocines
 penteconter
 penteconters
+pentel
+pentels
 pentene
 pentenes
 penteteric
@@ -183693,6 +183851,7 @@ playboy
 playboys
 playbus
 playbuses
+playbusses
 playdate
 playdates
 playday
@@ -186402,6 +186561,7 @@ poontangs
 poop
 pooped
 pooper
+poopers
 poopier
 poopiest
 pooping
@@ -186542,6 +186702,7 @@ poppyhead
 poppyheads
 poppyseed
 poprin
+poprins
 pops
 popsicle
 popsicles
@@ -186702,18 +186863,25 @@ porky
 porlock
 porlocked
 porlocking
+porlockings
 porlocks
 porn
 pornier
 porniest
 porno
+pornocracies
 pornocracy
 pornographer
 pornographers
 pornographic
 pornographies
 pornography
+pornomag
+pornomags
 pornos
+pornotopia
+pornotopian
+pornotopias
 porns
 porny
 porogamic
@@ -191893,6 +192061,7 @@ profluences
 profluent
 proform
 proforma
+proformas
 proforms
 profound
 profounder
@@ -194425,6 +194594,7 @@ puckerers
 puckerier
 puckeriest
 puckering
+puckerood
 puckerooed
 puckers
 puckery
@@ -196908,6 +197078,8 @@ queenside
 queensides
 queeny
 queer
+queercore
+queercores
 queerdom
 queerdoms
 queered
@@ -202287,9 +202459,13 @@ reedits
 reedlike
 reedling
 reedlings
+reedmace
+reedmaces
 reedman
 reedmen
 reeds
+reedstop
+reedstops
 reeducate
 reeducated
 reeducates
@@ -207725,6 +207901,7 @@ retia
 retial
 retiarii
 retiarius
+retiariuses
 retiary
 reticella
 reticellas
@@ -209904,6 +210081,7 @@ rimmed
 rimmer
 rimmers
 rimming
+rimmings
 rimose
 rimosely
 rimosities
@@ -210562,6 +210740,8 @@ rockaways
 rockbound
 rockburst
 rockbursts
+rockcress
+rockcresses
 rocked
 rocker
 rockeries
@@ -213293,6 +213473,7 @@ sagitta
 sagittal
 sagittally
 sagittarian
+sagittarians
 sagittaries
 sagittary
 sagittas
@@ -215213,6 +215394,7 @@ saute
 sauted
 sauteed
 sauteeing
+sautees
 sauteing
 sauterne
 sauternes
@@ -216635,6 +216817,7 @@ schusses
 schussing
 schutzstaffel
 schutzstaffeln
+schutzstaffels
 schuyt
 schuyts
 schvartze
@@ -216806,7 +216989,9 @@ sclaffers
 sclaffing
 sclaffs
 sclate
+sclated
 sclates
+sclating
 sclaunder
 sclaunders
 sclave
@@ -221369,8 +221554,10 @@ shafts
 shag
 shagbark
 shagbarks
+shaggable
 shagged
 shaggedness
+shaggednesses
 shagger
 shaggers
 shaggier
@@ -222635,6 +222822,7 @@ shitcanned
 shitcanning
 shitcans
 shite
+shited
 shites
 shitface
 shitfaced
@@ -222665,11 +222853,13 @@ shitter
 shitters
 shittier
 shittiest
+shittily
 shittim
 shittims
 shittimwood
 shittimwoods
 shittiness
+shittinesses
 shitting
 shitty
 shitwork
@@ -223154,6 +223344,8 @@ shotmakers
 shotmaking
 shotmakings
 shotproof
+shotput
+shotputs
 shots
 shott
 shotte
@@ -223960,6 +224152,8 @@ sidesteppers
 sidestepping
 sidesteps
 sidestream
+sidestreet
+sidestreets
 sidestroke
 sidestroked
 sidestrokes
@@ -227358,6 +227552,7 @@ smarms
 smarmy
 smart
 smartarse
+smartarsed
 smartarses
 smartass
 smartasses
@@ -227628,6 +227823,8 @@ smokeboard
 smokeboards
 smokebox
 smokeboxes
+smokebush
+smokebushes
 smoked
 smokeho
 smokehood
@@ -227655,6 +227852,8 @@ smokescreens
 smokestack
 smokestacks
 smoketight
+smoketree
+smoketrees
 smokey
 smokeys
 smokie
@@ -229086,6 +229285,7 @@ softlings
 softly
 softness
 softnesses
+softpaste
 softs
 softscape
 softscapes
@@ -230874,6 +231074,8 @@ spag
 spageric
 spagerical
 spagerics
+spagerist
+spagerists
 spagged
 spagging
 spaghetti
@@ -234730,6 +234932,10 @@ starflower
 starflowers
 starfruit
 starfruits
+starfucker
+starfuckers
+starfucking
+starfuckings
 stargaze
 stargazed
 stargazer
@@ -237825,6 +238031,8 @@ strinkles
 strinkling
 strinklings
 strip
+stripagram
+stripagrams
 stripe
 striped
 stripeless
@@ -239504,6 +239712,7 @@ suborbital
 suborder
 suborders
 subordinal
+subordinancies
 subordinancy
 subordinaries
 subordinary
@@ -243406,6 +243615,8 @@ sweetmeats
 sweetmen
 sweetness
 sweetnesses
+sweetpea
+sweetpeas
 sweets
 sweetshop
 sweetshops
@@ -243752,6 +243963,8 @@ swollenly
 swollenness
 swollennesses
 swoln
+swone
+swones
 swonk
 swonken
 swoon
@@ -245043,6 +245256,7 @@ tablet
 tableted
 tableting
 tabletop
+tabletopped
 tabletops
 tablets
 tabletted
@@ -245152,6 +245366,7 @@ tacans
 tace
 taces
 tacet
+tacets
 tach
 tache
 tacheometer
@@ -245324,6 +245539,7 @@ taddies
 tadpole
 tadpoles
 tads
+tadvance
 tae
 taed
 taedium
@@ -245421,6 +245637,8 @@ tahina
 tahinas
 tahini
 tahinis
+tahou
+tahous
 tahr
 tahrs
 tahsil
@@ -246199,6 +246417,8 @@ tanyards
 tanzanite
 tanzanites
 tao
+taoiseach
+taoiseachs
 taonga
 taongas
 taos
@@ -246661,6 +246881,7 @@ tassie
 tassies
 tasso
 tassos
+tasswage
 tastable
 taste
 tasteable
@@ -251493,6 +251714,8 @@ tiddlers
 tiddles
 tiddley
 tiddleys
+tiddleywink
+tiddleywinks
 tiddlier
 tiddlies
 tiddliest
@@ -251577,6 +251800,8 @@ tiercet
 tiercets
 tiered
 tiering
+tierod
+tierods
 tiers
 ties
 tietac
@@ -251623,6 +251848,7 @@ tigging
 tiggywinkle
 tiggywinkles
 tight
+tightass
 tightassed
 tightasses
 tighten
@@ -254024,6 +254250,8 @@ towel
 toweled
 towelette
 towelettes
+towelhead
+towelheads
 toweling
 towelings
 towelled
@@ -268292,6 +268520,9 @@ upsurgences
 upsurges
 upsurging
 upswarm
+upswarmed
+upswarming
+upswarms
 upsway
 upswayed
 upswaying
@@ -271650,6 +271881,8 @@ victress
 victresses
 victrix
 victrixes
+victrolla
+victrollas
 victual
 victualage
 victualages
@@ -274346,9 +274579,13 @@ wank
 wanked
 wanker
 wankers
+wankier
+wankiest
 wanking
 wankle
 wanks
+wanksta
+wankstas
 wanky
 wanle
 wanly
@@ -275926,6 +276163,8 @@ weldings
 weldless
 weldment
 weldments
+weldmesh
+weldmeshes
 weldor
 weldors
 welds
@@ -276468,6 +276707,7 @@ whereon
 whereout
 wheres
 whereso
+wheresoeer
 wheresoever
 wherethrough
 whereto
@@ -277119,10 +277359,16 @@ whorehouse
 whorehouses
 whoreish
 whoremaster
+whoremasteries
 whoremasterly
 whoremasters
+whoremastery
+whoremistress
+whoremistresses
 whoremonger
+whoremongeries
 whoremongers
+whoremongery
 whores
 whoreson
 whoresons
@@ -277689,6 +277935,8 @@ windproof
 windpuff
 windpuffs
 windring
+windrose
+windroses
 windrow
 windrowed
 windrower
@@ -278677,6 +278925,8 @@ woodnote
 woodnotes
 woodpecker
 woodpeckers
+woodpigeon
+woodpigeons
 woodpile
 woodpiles
 woodprint
@@ -279770,6 +280020,8 @@ xeransis
 xeranthemum
 xeranthemums
 xerantic
+xeraphim
+xeraphims
 xeraphin
 xeraphins
 xerarch

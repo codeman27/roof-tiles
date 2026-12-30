@@ -1,6 +1,6 @@
 import { createInitialGame, HARDCORE_RULES_VERSION, RULES_VERSION, supportsRules, verifyInitialGame, verifyTurn } from "./turns.mjs";
 
-export const DICTIONARY_HASH = "f92fa576bcaeee0368fe7212d05e1998543ee898999db200f68d0bd12f43b025";
+export const DICTIONARY_HASH = "c86e499c458298fe3a92607225b9b9f77eb76204f0945d836bff35391dd7963d";
 const KEY = /^[0-9a-f]{64}$/;
 const GAME_ID = /^[0-9a-f]{32}$/;
 

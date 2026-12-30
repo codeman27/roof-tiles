@@ -195,7 +195,7 @@ offline play like the other app assets.
 
 ## Dictionary
 
-The offline dictionary combines **282,205** lowercase ASCII words of 2-15
+The offline dictionary combines **282,457** lowercase ASCII words of 2-15
 letters from three pinned, freely redistributable sources:
 
 - [word-list](https://github.com/sindresorhus/word-list/tree/60b5059f4782080b1b254ac6cca46bb5eb4902ea)
@@ -230,13 +230,13 @@ The importer verifies SHA-256 checksums, runs ESDB's own export tooling in a
 temporary directory, and sorts/deduplicates the result. Builds and games use
 the committed assets and never download third-party dictionaries at runtime.
 
-Definitions for 59,585 playable spellings come from Open English WordNet
+Definitions for 59,571 playable spellings come from Open English WordNet
 (CC BY 4.0), via the pinned
 [English Dictionary Open Source dataset](https://github.com/CloudBytes-Academy/English-Dictionary-Open-Source/tree/616351c09edb3e57558f41aa500a3c2e73ad535c/v2).
 The offline supplement adds English Wiktionary definitions (CC BY-SA 4.0)
 from the pinned [dictpack release](https://github.com/igarashitm/dictpack/releases/tag/v2026.12.05.001),
 extracted using [Wiktextract](https://kaikki.org/). Together the datasets
-provide exact definitions or related forms for 231,564 playable spellings,
+provide exact definitions or related forms for 259,726 playable spellings,
 including NURR; the remaining words may have no definition. Related forms
 can include alternative spellings and inflections. If neither source has a
 match, regular inflections may suggest possible base forms using WordNet's
