@@ -1,6 +1,12 @@
 import { createInitialGame, HARDCORE_RULES_VERSION, RULES_VERSION, supportsRules, verifyInitialGame, verifyTurn } from "./turns.mjs";
 
+// New games use this word list. Every game keeps the list named in its invitation, so when words.txt changes,
+// archive the previous file and add it to DICTIONARY_FILES. Never edit or remove an archived list.
 export const DICTIONARY_HASH = "c86e499c458298fe3a92607225b9b9f77eb76204f0945d836bff35391dd7963d";
+export const DICTIONARY_FILES = new Map([
+  ["f92fa576bcaeee0368fe7212d05e1998543ee898999db200f68d0bd12f43b025", "data/words-v1.txt"],
+  [DICTIONARY_HASH, "data/words.txt"]
+]);
 const KEY = /^[0-9a-f]{64}$/;
 const GAME_ID = /^[0-9a-f]{32}$/;
 
@@ -47,8 +53,8 @@ export async function makeGameRequest(names, { hardcore = false } = {}) {
   };
 }
 
-export async function deriveGames(messages, owner, friendKeys, dictionary, delivery = new Map(), dictionaryHash = "") {
-  if (!KEY.test(owner) || !Array.isArray(messages) || !(friendKeys instanceof Set)) {
+export async function deriveGames(messages, owner, friendKeys, dictionaries, delivery = new Map()) {
+  if (!KEY.test(owner) || !Array.isArray(messages) || !(friendKeys instanceof Set) || !(dictionaries instanceof Map)) {
     throw new Error("Invalid game history.");
   }
   const unique = new Map();
@@ -69,7 +75,7 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
     const peers = players.filter(key => key !== owner);
     const peer = peers[0];
     const game = {
-      id: body.gameId, requestId: request.id, rules: body.rules, peer, players,
+      id: body.gameId, requestId: request.id, rules: body.rules, dictionary: body.dictionary, peer, players,
       status: "pending", state: null, initialState: null, acceptanceId: null, head: null,
       turns: [], responses: [], sayings: body.sayings, canRespond: false, issue: ""
     };
@@ -98,11 +104,12 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
       game.issue = "This invitation has invalid game sayings.";
       continue;
     }
-    if (!supportsRules(body.rules) || body.dictionary !== DICTIONARY_HASH || dictionaryHash !== DICTIONARY_HASH) {
+    if (!supportsRules(body.rules) || !DICTIONARY_FILES.has(body.dictionary)) {
       game.status = "incompatible";
       game.issue = "This game uses a different rules or dictionary version.";
       continue;
     }
+    const dictionary = dictionaries.get(body.dictionary);
     if (!dictionary || typeof dictionary.has !== "function") {
       game.status = "incomplete";
       game.issue = "The game dictionary is not ready.";
@@ -158,11 +165,11 @@ export async function deriveGames(messages, owner, friendKeys, dictionary, deliv
     game.status = "active";
     const pending = all.filter(message => message.type === "turn"
       && message.body?.gameId === game.id && message.body?.requestId === request.id
-      && message.body?.rules === body.rules && message.body?.dictionary === DICTIONARY_HASH
+      && message.body?.rules === body.rules && message.body?.dictionary === body.dictionary
       && game.players.includes(message.author) && addressedToOtherPlayers(message, game.players));
     const resignations = all.filter(message => message.type === "resign"
       && message.body?.gameId === game.id && message.body?.requestId === request.id
-      && message.body?.rules === body.rules && message.body?.dictionary === DICTIONARY_HASH
+      && message.body?.rules === body.rules && message.body?.dictionary === body.dictionary
       && game.players.includes(message.author) && addressedToOtherPlayers(message, game.players));
     const used = new Set();
     const positions = [{ head: game.head, state: game.state, turns: 0 }];

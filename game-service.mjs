@@ -1,17 +1,17 @@
 import { readMessages } from "./inbox.mjs";
 import { messageSent, queueMessage, readOutbox } from "./outbox.mjs";
-import { deriveGames, DICTIONARY_HASH, makeGameRequest } from "./game-history.mjs";
+import { deriveGames, DICTIONARY_FILES, makeGameRequest } from "./game-history.mjs";
 import { createFreshDraft, createTurn, createTurnFromDraft, verifyFreshDraft } from "./turns.mjs";
 import { readDraft, writeDraft } from "./draft-store.mjs";
 import { makeChatBody } from "./chat.mjs";
 
 export class GameService {
-  constructor(friends, { dictionary, dictionaryHash, onChange } = {}) {
-    if (!friends || !dictionary || typeof dictionary.has !== "function" || dictionaryHash !== DICTIONARY_HASH
+  constructor(friends, { dictionaries, onChange } = {}) {
+    if (!friends || !(dictionaries instanceof Map)
+      || [...DICTIONARY_FILES.keys()].some(hash => typeof dictionaries.get(hash)?.has !== "function")
       || typeof onChange !== "function") throw new Error("The verified game dictionary is not ready.");
     this.friends = friends;
-    this.dictionary = dictionary;
-    this.dictionaryHash = dictionaryHash;
+    this.dictionaries = dictionaries;
     this.onChange = onChange;
   }
 
@@ -21,7 +21,7 @@ export class GameService {
     const delivery = new Map(readOutbox(this.friends.secret, this.friends.storage)
       .map(item => [item.id, messageSent(item) ? "sent" : "not-sent"]));
     const games = await deriveGames(messages, this.friends.owner, new Set(friends.friends.map(friend => friend.pubkey)),
-      this.dictionary, delivery, this.dictionaryHash);
+      this.dictionaries, delivery);
     return { games, incomplete: friends.incomplete, statuses: friends.statuses };
   }
 
@@ -80,11 +80,12 @@ export class GameService {
       }
       if (saved && saved.pendingDraws) throw new Error("Wait for the new letters to finish appearing.");
       if (!saved && action.fresh) throw new Error("Save fresh tiles before ending the turn.");
+      const dictionary = this.dictionaries.get(game.dictionary);
       const turn = saved
-        ? await createTurnFromDraft(game.state, saved.draft, action, this.dictionary)
-        : await createTurn(game.state, action, this.dictionary);
+        ? await createTurnFromDraft(game.state, saved.draft, action, dictionary)
+        : await createTurn(game.state, action, dictionary);
       return queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner), "turn", {
-        gameId: game.id, requestId: game.requestId, rules: game.rules, dictionary: DICTIONARY_HASH,
+        gameId: game.id, requestId: game.requestId, rules: game.rules, dictionary: game.dictionary,
         previousId: game.head, turnNumber: game.state.turn, turn
       }, { storage: this.friends.storage, locks: this.friends.locks });
     });
@@ -104,7 +105,7 @@ export class GameService {
         throw new Error("Check for game updates before resigning.");
       }
       return queueMessage(this.friends.secret, game.players.filter(key => key !== this.friends.owner), "resign", {
-        gameId: game.id, requestId: game.requestId, rules: game.rules, dictionary: DICTIONARY_HASH,
+        gameId: game.id, requestId: game.requestId, rules: game.rules, dictionary: game.dictionary,
         previousId: game.head, turnNumber: game.state.turn
       }, { storage: this.friends.storage, locks: this.friends.locks });
     });

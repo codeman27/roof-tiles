@@ -247,6 +247,22 @@ for Wiktionary attribution and license. Rebuild the definitions with
 `python3 deploy/update-definitions.py` followed by
 `python3 deploy/update-wiktionary.py` (network access required).
 
+### Changing the word list
+
+Players verify each other's turns by replaying them, so every game keeps the
+word list it started with, identified by the SHA-256 hash in its invitation.
+`DICTIONARY_FILES` in [`game-history.mjs`](game-history.mjs) maps each hash to
+its file. New games use `data/words.txt`; games started before 0.6.3 use
+[`data/words-v1.txt`](data/words-v1.txt). Before releasing a changed
+`words.txt`:
+
+1. Copy the released `words.txt` to the next `data/words-vN.txt`, and point
+   its existing hash at that file in `DICTIONARY_FILES`.
+2. Set `DICTIONARY_HASH` to the new file's hash.
+3. Add the archived file to `sw.js` and `deploy/build.mjs`.
+
+Never edit or remove an archived list, or games that use it will stop working.
+
 ## Install
 
 Open <https://roof-tiles.cody-roof.com/> on your phone or tablet. The browser

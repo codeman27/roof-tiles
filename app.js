@@ -4,7 +4,7 @@ import { checkRelay } from "./relay-check.mjs";
 import { PROFILE_KEY, PROFILE_RELAYS, readProfile, registerProfile, normalizeFriendCode, findFriend, publicKeyCode, verifyFriendKey } from "./identity.mjs";
 import { FriendService } from "./friend-service.mjs";
 import { GameService } from "./game-service.mjs";
-import { DICTIONARY_HASH, hashDictionary } from "./game-history.mjs";
+import { DICTIONARY_FILES, DICTIONARY_HASH, hashDictionary } from "./game-history.mjs";
 import { messageSent, readOutbox } from "./outbox.mjs";
 import { readMessages } from "./inbox.mjs";
 import { openMessage, privateKeyBytes } from "./messaging.mjs";
@@ -113,6 +113,7 @@ let onlineBoardNoticeTimer = null;
 let onlineDraftHash = null;
 let saveBlocked = false;
 let dictionary = null;
+let dictionaries = new Map();
 let playSurvey = null;
 let definitions = null;
 let wiktionaryDefinitions = null;
@@ -1523,13 +1524,17 @@ function startTileDraw() {
   drawTimer = setTimeout(revealDrawnTile, 180);
 }
 
+function boardDictionary() {
+  return onlineGame ? dictionaries.get(onlineGame.dictionary) : dictionary;
+}
+
 function availableScores() {
   const tiles = state.board.map(tile => !tile ? "." : tile.blank ? tile.letter.toLowerCase() : tile.letter).join("");
-  const key = `${state.rules}:${tiles}:${state.players[state.currentPlayer].rack.join("")}`;
+  const key = `${onlineGame?.dictionary ?? ""}:${state.rules}:${tiles}:${state.players[state.currentPlayer].rack.join("")}`;
   if (playSurvey?.key !== key) {
     const survey = { key, scores: null };
     playSurvey = survey;
-    surveyPlays(state, dictionary, () => playSurvey === survey).then(scores => {
+    surveyPlays(state, boardDictionary(), () => playSurvey === survey).then(scores => {
       if (playSurvey !== survey) return;
       survey.scores = scores;
       if (state) updateWordRating(evaluateDraft());
@@ -1564,7 +1569,7 @@ function updateTriesLeft() {
 
 function evaluateDraft() {
   if (!placements.length || !dictionary) return null;
-  return state.hardcore ? previewPlay(state, placements, currentMisses()) : evaluateMove(state, placements, dictionary);
+  return state.hardcore ? previewPlay(state, placements, currentMisses()) : evaluateMove(state, placements, boardDictionary());
 }
 
 function updatePreview() {
@@ -2141,7 +2146,7 @@ $("play-word").addEventListener("click", () => {
     if (onlineGame) return commitOnlineTurn(action, head);
     const drawnCount = Math.min(7 - state.players[state.currentPlayer].rack.length + placements.length, state.bag.length);
     const playedIndices = placements.map(tile => tile.index);
-    commit(playMove(state, placements, dictionary), drawnCount, playedIndices);
+    commit(playMove(state, placements, boardDictionary()), drawnCount, playedIndices);
   });
 });
 function skipMissedTurn(head, reason = "") {
@@ -2152,7 +2157,7 @@ async function tryHardcorePlay(action, head) {
   if (!onlineCanAct() || onlineGame?.head !== head) {
     throw new Error("The game changed. Review the board before trying again.");
   }
-  const result = submitPlay(gameService.friends.owner, onlineGame.id, state, action.placements, dictionary);
+  const result = submitPlay(gameService.friends.owner, onlineGame.id, state, action.placements, boardDictionary());
   if (result.valid) return commitOnlineTurn(action, head);
   if (!result.left) return skipMissedTurn(head, result.message);
   updatePreview();
@@ -2268,7 +2273,7 @@ $("hint-spend").addEventListener("click", async () => {
   await new Promise(resolve => setTimeout(resolve, 30));
   if (!$("hint-dialog").open || onlineGame?.id !== id || onlineGame.head !== head || locked || !onlineCanEdit()) return;
   try {
-    if (useHint(gameService.friends.owner, id, state, dictionary)) {
+    if (useHint(gameService.friends.owner, id, state, boardDictionary())) {
       $("hint-dialog").close();
       updateHintControl();
       showHint(currentHints());
@@ -2303,13 +2308,18 @@ async function loadDictionary() {
   $("dictionary-status").textContent = "Loading dictionary…";
   $("dictionary-retry").hidden = true;
   try {
-    const response = await fetch("./data/words.txt");
-    if (!response.ok) throw new Error(`Dictionary request failed (${response.status}).`);
-    const text = await response.text();
-    const words = text.split(/\r?\n/).filter(word => /^[a-z]{2,15}$/.test(word));
-    if (words.length < 100000 || !words.includes("cat")) throw new Error("The dictionary file is incomplete.");
-    dictionary = new Set(words.map(word => word.toUpperCase()));
-    dictionaryHash = globalThis.crypto?.subtle ? await hashDictionary(text) : "";
+    const loaded = new Map(await Promise.all([...DICTIONARY_FILES].map(async ([hash, file]) => {
+      const response = await fetch(`./${file}`);
+      if (!response.ok) throw new Error(`Dictionary request failed (${response.status}).`);
+      const text = await response.text();
+      const words = text.split(/\r?\n/).filter(word => /^[a-z]{2,15}$/.test(word));
+      if (words.length < 100000 || !words.includes("cat")) throw new Error("The dictionary file is incomplete.");
+      const verified = Boolean(globalThis.crypto?.subtle) && await hashDictionary(text) === hash;
+      return [hash, { words: new Set(words.map(word => word.toUpperCase())), verified }];
+    })));
+    dictionary = loaded.get(DICTIONARY_HASH).words;
+    dictionaries = new Map([...loaded].map(([hash, { words }]) => [hash, words]));
+    dictionariesVerified = [...loaded.values()].every(({ verified }) => verified);
     $("dictionary-status").classList.add("ready");
     $("dictionary-status").textContent = "English dictionary ready.";
     if ($("app-error").dataset.source === "dictionary") $("app-error").hidden = true;
@@ -2329,7 +2339,7 @@ $("dictionary-retry").addEventListener("click", loadDictionary);
 
 let friendService = null;
 let gameService = null;
-let dictionaryHash = "";
+let dictionariesVerified = false;
 let socialNotice = "";
 let socialListKey = "";
 let onlineNotice = "";
@@ -2622,11 +2632,11 @@ $("online-board-retry").addEventListener("click", async () => {
 
 function syncGameService() {
   const previous = gameService;
-  if (!friendService || !dictionary || dictionaryHash !== DICTIONARY_HASH) {
+  if (!friendService || !dictionary || !dictionariesVerified) {
     gameService = null;
-  } else if (gameService?.friends !== friendService || gameService.dictionary !== dictionary) {
+  } else if (gameService?.friends !== friendService || gameService.dictionaries !== dictionaries) {
     gameService = new GameService(friendService, {
-      dictionary, dictionaryHash, onChange: scheduleOnlineGames
+      dictionaries, onChange: scheduleOnlineGames
     });
   }
   if (onlineGame && (!gameService || !onlineGame.players.includes(gameService.friends.owner))) {

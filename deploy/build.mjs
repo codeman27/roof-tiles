@@ -10,7 +10,7 @@ const assets = [
   "index.html", "styles.css", "boot.js", "engine.mjs", "definitions.mjs", "relay-check.mjs", "sw.js",
   "manifest.webmanifest", "brand-logo.png", "icon-192.png", "icon-512.png",
   "fonts/literata.woff2", "fonts/figtree.woff2", "fonts/fonts-license.txt",
-  "data/words.txt", "data/word-list-license.txt", "data/definitions.json", "data/definitions-license.txt",
+  "data/words.txt", "data/words-v1.txt", "data/word-list-license.txt", "data/definitions.json", "data/definitions-license.txt",
   "data/wiktionary-definitions.json", "data/wiktionary-license.txt"
 ];
 for (const asset of assets) {

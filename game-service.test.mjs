@@ -3,7 +3,8 @@ import test from "node:test";
 import { registerProfile } from "./identity.mjs";
 import { FriendService } from "./friend-service.mjs";
 import { GameService } from "./game-service.mjs";
-import { DICTIONARY_HASH } from "./game-history.mjs";
+import { DICTIONARY_FILES, DICTIONARY_HASH, makeGameRequest } from "./game-history.mjs";
+import { queueMessage } from "./outbox.mjs";
 import { aggregateStats, summarizeGame } from "./stats.mjs";
 
 function memoryStorage() {
@@ -27,6 +28,7 @@ class FakeSession {
     return true;
   }
 }
+const allLists = words => new Map([...DICTIONARY_FILES.keys()].map(hash => [hash, words]));
 async function player(name, suffix) {
   const storage = memoryStorage();
   const profile = await registerProfile(name, {
@@ -34,7 +36,7 @@ async function player(name, suffix) {
   });
   const friends = new FriendService(profile, { storage, locks, Session: FakeSession, onChange: () => {} });
   friends.start();
-  const games = new GameService(friends, { dictionary: new Set(["AT"]), dictionaryHash: DICTIONARY_HASH, onChange: () => {} });
+  const games = new GameService(friends, { dictionaries: allLists(new Set(["AT"])), onChange: () => {} });
   return { friends, games, pubkey: profile.event.pubkey, name, code: profile.code };
 }
 
@@ -138,6 +140,25 @@ test("a stale board cannot commit or consume fresh tiles against a newer turn", 
   assert.equal(await alice.games.currentDraft((await alice.games.games()).games[0]), null);
 });
 
+test("turns and resignations stay on the word list of an older game", async () => {
+  FakeSession.sessions = [];
+  const alice = await player("Alice", "1234");
+  const bob = await player("Bob", "5678");
+  await alice.friends.requestFriend(bob);
+  await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
+  const older = [...DICTIONARY_FILES.keys()].find(hash => hash !== DICTIONARY_HASH);
+  const body = { ...await makeGameRequest(["Alice", "Bob"]), dictionary: older };
+  const item = await queueMessage(alice.friends.secret, [bob.pubkey], "game-request", body,
+    { storage: alice.friends.storage, locks });
+  await alice.friends.retry(item.id);
+  await bob.games.respondGame(body.gameId, "accept");
+  await alice.games.commitTurn(body.gameId, { fresh: false, action: "pass" });
+  const moved = (await bob.games.games()).games[0];
+  assert.deepEqual([moved.status, moved.dictionary, moved.state.turn], ["active", older, 2]);
+  await bob.games.resign(body.gameId);
+  assert.equal((await alice.games.games()).games[0].status, "finished");
+});
+
 test("fresh tiles persist locally before publication and are reused by the committed turn", async () => {
   FakeSession.sessions = [];
   const alice = await player("Alice", "1234");
@@ -151,7 +172,7 @@ test("fresh tiles persist locally before publication and are reused by the commi
   const draft = await alice.games.freshTiles(game.id);
   assert.deepEqual((await bob.games.games()).games[0].state, before);
   const reloaded = new GameService(alice.friends, {
-    dictionary: new Set(["AT"]), dictionaryHash: DICTIONARY_HASH, onChange: () => {}
+    dictionaries: allLists(new Set(["AT"])), onChange: () => {}
   });
   assert.deepEqual((await reloaded.currentDraft((await reloaded.games()).games[0])).draft, draft.draft);
   await assert.rejects(reloaded.commitTurn(game.id, { fresh: false, action: "pass" },
@@ -172,8 +193,8 @@ test("completed validated histories produce per-player statistics once", async (
   const bob = await player("Bob", "5678");
   const everyPair = new Set();
   for (const a of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") for (const b of "ABCDEFGHIJKLMNOPQRSTUVWXYZ") everyPair.add(a + b);
-  alice.games.dictionary = everyPair;
-  bob.games.dictionary = everyPair;
+  alice.games.dictionaries = allLists(everyPair);
+  bob.games.dictionaries = allLists(everyPair);
   await alice.friends.requestFriend(bob);
   await bob.friends.respond(bob.friends.state().requests[0].id, "accept");
   await alice.games.requestGame(bob.pubkey);

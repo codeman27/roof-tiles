@@ -3,10 +3,17 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { createMessage, openMessage } from "./messaging.mjs";
-import { createTurn, RULES_VERSION, stateHash } from "./turns.mjs";
-import { deriveGames, DICTIONARY_HASH, hashDictionary, makeGameRequest } from "./game-history.mjs";
+import { createInitialGame, createTurn, RULES_VERSION, stateHash } from "./turns.mjs";
+import { deriveGames, DICTIONARY_FILES, DICTIONARY_HASH, hashDictionary, makeGameRequest } from "./game-history.mjs";
 
 const dictionary = new Set(["AT", "CAT"]);
+const ORIGINAL_DICTIONARY = "f92fa576bcaeee0368fe7212d05e1998543ee898999db200f68d0bd12f43b025";
+async function playableStart(letters) {
+  while (true) {
+    const initial = await createInitialGame(["Alice", "Bob"]);
+    if ([...letters].every(letter => initial.state.players[0].rack.includes(letter))) return initial;
+  }
+}
 function send(secret, recipient, type, body) {
   const message = createMessage(secret, getPublicKey(recipient), type, body);
   return openMessage(message.wrappers.recipient, recipient);
@@ -21,12 +28,47 @@ async function setup() {
   });
   return { alice, bob, body, request, response };
 }
-function derive(messages, owner, peer, delivery) {
-  return deriveGames(messages, getPublicKey(owner), new Set([getPublicKey(peer)]), dictionary, delivery, DICTIONARY_HASH);
+function derive(messages, owner, peer, delivery, dictionaries = new Map([[DICTIONARY_HASH, dictionary]])) {
+  return deriveGames(messages, getPublicKey(owner), new Set([getPublicKey(peer)]), dictionaries, delivery);
 }
 
-test("the pinned dictionary hash matches the game dictionary", async () => {
-  assert.equal(await hashDictionary(await readFile(new URL("./data/words.txt", import.meta.url), "utf8")), DICTIONARY_HASH);
+test("every released word list is still bundled unchanged", async () => {
+  assert.equal(DICTIONARY_FILES.get(DICTIONARY_HASH), "data/words.txt");
+  assert.ok(DICTIONARY_FILES.has(ORIGINAL_DICTIONARY));
+  const worker = await readFile(new URL("./sw.js", import.meta.url), "utf8");
+  for (const [hash, file] of DICTIONARY_FILES) {
+    assert.equal(await hashDictionary(await readFile(new URL(file, import.meta.url), "utf8")), hash, file);
+    assert.ok(worker.includes(`"./${file}"`), `${file} must be available offline`);
+  }
+});
+
+test("a game keeps the word list it started with", async () => {
+  const { alice, bob, body } = await setup();
+  assert.equal(body.dictionary, DICTIONARY_HASH);
+  const original = new Set(["KM"]);
+  const dictionaries = new Map([[ORIGINAL_DICTIONARY, original], [DICTIONARY_HASH, dictionary]]);
+  const initial = await playableStart("KM");
+  const { state } = initial;
+  const placements = [..."KM"].map((letter, offset) => ({
+    index: 112 + offset, rackIndex: state.players[0].rack.indexOf(letter), letter
+  }));
+  const turn = await createTurn(state, { fresh: false, action: "play", placements }, original);
+  const play = async (list, turnList = list) => {
+    const request = send(alice, bob, "game-request", { ...body, initial, dictionary: list });
+    const response = send(bob, alice, "game-response", {
+      gameId: body.gameId, requestId: request.id, initialHash: initial.hash, decision: "accept"
+    });
+    const move = send(alice, bob, "turn", { gameId: body.gameId, requestId: request.id, rules: RULES_VERSION,
+      dictionary: turnList, previousId: response.id, turnNumber: 1, turn });
+    return (await derive([request, response, move], bob, alice, new Map([[response.id, "sent"]]), dictionaries))[0];
+  };
+  const old = await play(ORIGINAL_DICTIONARY);
+  assert.deepEqual([old.status, old.issue, old.dictionary, old.state.turn], ["active", "", ORIGINAL_DICTIONARY, 2]);
+  const current = await play(DICTIONARY_HASH);
+  assert.equal(current.status, "invalid");
+  assert.match(current.issue, /KM/);
+  assert.equal((await play(ORIGINAL_DICTIONARY, DICTIONARY_HASH)).state.turn, 1);
+  assert.equal((await play("0".repeat(64))).status, "incompatible");
 });
 
 test("game requests include the required wordplay and support four players", async () => {
