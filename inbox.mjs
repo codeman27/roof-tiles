@@ -1,6 +1,7 @@
 import { getPublicKey } from "nostr-tools/pure";
 import { openMessage } from "./messaging.mjs";
-import { readOutbox } from "./outbox.mjs";
+import { pruneDeliveredOutbox, readOutbox } from "./outbox.mjs";
+import { describeStorageError, isQuotaError } from "./storage-errors.mjs";
 
 const PREFIX = "roof-tiles-inbox-v1:";
 const OUTBOX_PREFIX = "roof-tiles-outbox-v1:";
@@ -56,7 +57,10 @@ export function readMessages(secret, storage = globalThis.localStorage) {
     }
   }
   const incoming = readSaved(secret, storage).messages;
-  const outgoing = readOutbox(secret, storage).map(item => openMessage(item.wrappers.sender, secret));
+  // Delivered outbox records (wrappers stripped) are already saved in the inbox.
+  const outgoing = readOutbox(secret, storage)
+    .filter(item => item.wrappers)
+    .map(item => openMessage(item.wrappers.sender, secret));
   const messages = new Map();
   for (const message of [...incoming, ...outgoing]) messages.set(message.id, message);
   const result = [...messages.values()];
@@ -91,16 +95,49 @@ export async function receiveMessage(secret, event, {
     return { accepted: false };
   }
   const owner = getPublicKey(secret);
-  return locks.request(PREFIX + owner, async () => {
+  const attemptSave = () => locks.request(PREFIX + owner, async () => {
     const saved = readSaved(secret, storage);
     if (saved.messages.some(existing => existing.id === message.id)) return { accepted: true, duplicate: true, message };
     if (saved.events.length >= 10000) throw new Error("The message history is full.");
     saved.events.push(event);
+    const payload = JSON.stringify({ version: 1, owner, events: saved.events });
     try {
-      storage.setItem(PREFIX + owner, JSON.stringify({ version: 1, owner, events: saved.events }));
+      storage.setItem(PREFIX + owner, payload);
     } catch (error) {
-      throw new Error("Couldn’t save an incoming message on this device.", { cause: error });
+      return { error };
     }
     return { accepted: true, duplicate: false, message };
   });
+  let result = await attemptSave();
+  if (result.error) {
+    console.error("Incoming-message storage write failed.", result.error);
+    if (!isQuotaError(result.error)) throw storageFailure(result.error);
+    // Release the inbox lock before acquiring the outbox lock to avoid
+    // inverting backup.mjs's outbox -> inbox lock order.
+    let freed = false;
+    try {
+      freed = await pruneDeliveredOutbox(secret, { storage, locks, aggressive: true });
+    } catch (pruneError) {
+      console.error("Couldn’t prune delivered pending messages during quota recovery.", pruneError);
+    }
+    if (!freed) throw storageFailure(result.error);
+    result = await attemptSave();
+    if (result.error) {
+      console.error("Incoming-message storage write failed after pruning.", result.error);
+      throw storageFailure(result.error);
+    }
+  }
+  if (result.accepted && !result.duplicate) {
+    try {
+      await pruneDeliveredOutbox(secret, { storage, locks });
+    } catch (error) {
+      console.error("Couldn’t prune delivered pending messages.", error);
+    }
+  }
+  return result;
+}
+
+function storageFailure(error) {
+  const detail = describeStorageError(error);
+  return new Error(detail ?? "Couldn’t save an incoming message on this device.", { cause: error });
 }

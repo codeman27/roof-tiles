@@ -4,7 +4,7 @@ import { getPublicKey, generateSecretKey } from "nostr-tools/pure";
 import { registerProfile } from "./identity.mjs";
 import { createMessage, privateKeyBytes } from "./messaging.mjs";
 import { readMessages, receiveMessage } from "./inbox.mjs";
-import { queueMessage } from "./outbox.mjs";
+import { queueMessage, readOutbox, retryMessage } from "./outbox.mjs";
 import { readSummaries, saveSummaries } from "./stats-store.mjs";
 import { decryptBackup, encryptBackup, mergeAccountSnapshots, recoverInterruptedRestore,
   restoreAccountSnapshot, snapshotAccount, snapshotAccountSafely } from "./backup.mjs";
@@ -160,4 +160,23 @@ test("failed restores roll back or leave a recoverable journal without losing th
   assert.equal(await recoverInterruptedRestore({ storage, locks }), true);
   assert.equal(snapshotAccount(storage).profile.code, snapshot.profile.code);
   assert.equal(storage.getItem("roof-tiles-restore-journal-v1"), null);
+});
+
+test("backup and restore handle stripped delivered outbox records without crashing or duplicating ids", async () => {
+  const { storage, profile, snapshot: preStripSnapshot } = await fixture();
+  const secret = privateKeyBytes(profile.secret);
+  const friendItem = readOutbox(secret, storage)[0];
+  await retryMessage(secret, friendItem.id, { storage, locks, publish: async () => true });
+  await receiveMessage(secret, friendItem.wrappers.sender, { storage, locks });
+  assert.equal(readOutbox(secret, storage)[0].wrappers, null);
+
+  // Taking a new snapshot after stripping must succeed and exclude wrapper-less items.
+  const postStripSnapshot = snapshotAccount(storage);
+  assert.equal(postStripSnapshot.outbox.length, 0);
+
+  // Restoring an older backup that still has the unstripped friend item must deduplicate by id.
+  await restoreAccountSnapshot(preStripSnapshot, { storage, locks });
+  const restoredOutbox = readOutbox(secret, storage);
+  assert.equal(restoredOutbox.length, 1);
+  assert.equal(restoredOutbox[0].id, friendItem.id);
 });

@@ -149,7 +149,7 @@ export class FriendService {
       return;
     }
     for (const item of items) {
-      if (this.retrying.has(item.id) || messageFullyPublished(item)) continue;
+      if (this.retrying.has(item.id) || !item.wrappers || messageFullyPublished(item)) continue;
       this.retry(item.id).catch(error => {
         this.statuses.set("outbox", { state: "error", message: error.message });
         this.onChange();

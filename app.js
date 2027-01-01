@@ -2580,9 +2580,12 @@ async function commitOnlineTurn(action, expectedHead, { notice = "", noticeMs = 
     }
   } catch (error) {
     if (onlineGame?.id === game.id && service === gameService) {
+      // The board banner (with its retry button) already surfaces this error;
+      // rethrowing would make the confirm handler show the same failure twice.
       onlineBoardError = `Couldn’t complete this turn: ${error.message}`;
+    } else {
+      reportError(`That turn could not be completed: ${error.message}`);
     }
-    throw error;
   } finally {
     onlineBusy.delete(key);
     if (onlineGame?.id === game.id) render();

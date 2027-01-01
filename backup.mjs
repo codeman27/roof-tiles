@@ -60,7 +60,7 @@ function validateSnapshot(snapshot) {
   const outboxKey = `roof-tiles-outbox-v1:${owner}`;
   const outbox = readOutbox(secret, { getItem: key => key === outboxKey
     ? JSON.stringify({ version: 1, owner, items: snapshot.outbox }) : null });
-  if (outbox.some(item => !FRIEND_TYPES.has(openMessage(item.wrappers.sender, secret).type))) {
+  if (outbox.some(item => !item.wrappers || !FRIEND_TYPES.has(openMessage(item.wrappers.sender, secret).type))) {
     throw new Error("Invalid pending friends in backup.");
   }
   const summaries = mergeSummaries(snapshot.summaries);
@@ -73,7 +73,7 @@ function snapshotForProfile(profile, storage) {
   return validateSnapshot({
     version: 1, exportedAt: new Date().toISOString(), profile,
     friendEvents: readFriendEvents(secret, storage),
-    outbox: readOutbox(secret, storage).filter(item => FRIEND_TYPES.has(openMessage(item.wrappers.sender, secret).type)),
+    outbox: readOutbox(secret, storage).filter(item => item.wrappers && FRIEND_TYPES.has(openMessage(item.wrappers.sender, secret).type)),
     summaries: readSummaries(secret, storage)
   });
 }
@@ -267,7 +267,11 @@ export async function restoreAccountSnapshot(snapshot, {
       const targetProfile = previousOwner === owner ? current : incoming.profile;
       const merged = mergeAccountSnapshots(snapshotForProfile(targetProfile, storage), incoming);
       const otherEvents = readInboxEvents(secret, storage).filter(event => !FRIEND_TYPES.has(openMessage(event, secret).type));
-      const otherOutbox = readOutbox(secret, storage).filter(item => !FRIEND_TYPES.has(openMessage(item.wrappers.sender, secret).type));
+      const mergedOutboxIds = new Set(merged.outbox.map(item => item.id));
+      const otherOutbox = readOutbox(secret, storage).filter(item =>
+        (!item.wrappers && !mergedOutboxIds.has(item.id))
+        || (item.wrappers && !FRIEND_TYPES.has(openMessage(item.wrappers.sender, secret).type))
+      );
       const values = [
         [`roof-tiles-outbox-v1:${owner}`, JSON.stringify({ version: 1, owner, items: [...otherOutbox, ...merged.outbox] })],
         [`roof-tiles-inbox-v1:${owner}`, JSON.stringify({ version: 1, owner, events: [...otherEvents, ...merged.friendEvents] })],
